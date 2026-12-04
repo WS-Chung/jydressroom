@@ -3,7 +3,8 @@
   - 정연이 한 사람을 같은 자리(viewBox 0 -20 200 400)에 겹겹이 그려서, 옷을 고르면 그 위에 '입혀져요'
     겹 순서: 뒷머리 → 몸 → (속옷) → 신발 → 바지·치마 → 윗옷 → 원피스 → 손 → 얼굴 → 앞머리 → 모자
   - 화풍: 2D 옷 입히기 놀이 일러스트 (뽀얀 살, 가는 갈색 테두리, 크고 반짝이는 눈, 윤기 줄이 흐르는 풍성한 머리, 긴 다리)
-    얼굴형은 가족 모두 갸름한 같은 모양(턱 끝은 둥글게). 여자: 파란 눈, 윤기 나는 분홍 입술, 큰 분홍 볼. 남자: 날렵한 청회색 눈, 갈래 머리
+    정연이 얼굴은 따로(kidHead): 볼이 둥근 아이 얼굴, 크고 둥근 갈색 눈, 점 코, 활짝 웃는 입. 엄마·정우·아빠는 갸름한 얼굴형(턱 끝은 둥글게)
+    엄마: 파란 눈, 분홍 입술. 남자: 날렵한 청회색 눈, 갈래 머리
     어른은 아이와 같은 머리 그림을 쓰고 눈 크기·입술 색·키만 달라요. 머리는 HEAD_T로 작게, 다리는 LEG_EXT·LEG_K로 길게
     · 모든 옷감은 cloth()로 그려요: 바탕(색·무늬) → 둥근 입체 명암 → (비단 광택·뜨개 결) → 같은 색의 진한 테두리
     · 그림자는 검정 대신 자줏빛(SHADE)을 옅게 얹어서 색이 탁해지지 않게
@@ -85,6 +86,7 @@
     face() { return this.radial("face", [[0, "#fffaf6"], [0.62, "#ffede2"], [1, "#f7cdb9"]], 0.46, 0.38, 0.68); }
     limb() { return this.linear("limb", [[0, "#f6c8b3"], [0.34, "#fff2ea"], [0.64, "#ffeade"], [1, "#f3c2ac"]], 1, 0); }
     blush() { return this.radial("blush", [[0, "#ff7eae", 0.56], [0.55, "#ff95bd", 0.32], [1, "#ffa6c6", 0]]); }
+    irisK() { return this.linear("irisK", [[0, "#150804"], [0.34, "#2d140b"], [0.6, "#5e301a"], [0.82, "#9e633a"], [1, "#d8a472"]]); }
     irisM() { return this.linear("irisM", [[0, "#141d28"], [0.45, "#354b61"], [0.76, "#718fa8"], [1, "#cbdfea"]]); }
     iris() { return this.linear("iris", [[0, "#080c30"], [0.4, "#142e78"], [0.72, "#2f6fd6"], [1, "#a9dcff"]]); }
     hair(c) { return this.linear("hair" + c.slice(1), [[0, dark(c, 0.08)], [0.28, c], [0.5, light(c, 0.12)], [0.74, c], [1, dark(c, 0.2)]]); }
@@ -288,18 +290,73 @@
   // 남자: 입꼬리가 살짝 올라간 웃음
   const MOUTH_M = line("M 91.8 116.4 C 96 119.4 103.8 119.4 108.8 115", "#a35244", 1.4) + line("M 107.6 113.8 L 109.6 115.6", "#a35244", 0.9, 0.85)
     + path("M 95.6 120 Q 100.4 123.8 105 119.4 Q 100.4 121.2 95.6 120 Z", "#e19c88", ` opacity=".85"`) + `<ellipse cx="101.4" cy="121" rx="1.8" ry=".6" fill="#ffffff" opacity=".6"/>`;
-  // adult: 어른은 아이와 같은 얼굴에서 눈을 조금 작게, 눈썹·입술을 조금 또렷하게
+  // ───────── 정연이 얼굴 (어른이 보내 준 그림에 맞춤): 볼이 둥근 아이 얼굴, 크고 둥근 갈색 눈, 점 코, 활짝 웃는 입 ─────────
+  const FACE_KID = "M 100 36 C 130 36 146 56 146 86 C 146 96 143.2 102.8 138.4 108.4 C 130.2 119 118.4 126.6 108 130 Q 100 132.8 92 130 C 81.6 126.6 69.8 119 61.6 108.4 C 56.8 102.8 54 96 54 86 C 54 56 70 36 100 36 Z";
+  const EAR_KID = "M 57.4 89.4 C 51 85.6 45.2 90 45.6 97.6 C 46 105.6 51.2 111.2 57.8 111.2 C 60.4 111.2 62 109 61.8 106.4 Z";
+  // 정연이 눈 (가운데 = 눈동자 가운데, 왼쪽 눈. 바깥 끝이 살짝 올라가게). 화면에 그리는 크기와 기울기 그대로 적어요
+  //   너비 약 22 · 눈 높이 약 12 · 안쪽 끝이 아래, 바깥 끝이 위로 8.2도
+  const EYE_KID = "M -12.9 -.8 C -10.3 -5.2 -5.1 -7 1.1 -6.1 C 6.6 -5.3 9.3 -2.4 9.4 1 C 8.5 4.7 4.8 6.7 -1 5.8 C -6.6 5 -10.5 2.5 -12.9 -.8 Z";
+  function kidEye(p, side) {
+    const L = side < 0; // 왼눈
+    const flip = L ? "" : ` transform="scale(-1 1)"`;
+    const clip = p.def("eyeK" + (L ? "L" : "R"), (id) => `<clipPath id="${id}"><path d="${EYE_KID}"${flip}/></clipPath>`);
+    // 눈 기울기를 따라 같이 기운 타원, 하얀 반짝임 점
+    const oval = (x, y, rx, ry, look) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" transform="rotate(${L ? 8.2 : -8.2} ${x} ${y})" ${look}/>`;
+    const dot = (x, y, r, op) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#ffffff" opacity="${op}"/>`;
+    return `<g${flip}>${path(EYE_KID, "#ffffff")}</g>`
+      // 눈동자는 눈 모양에 맞춰 살짝 가로로 둥글게
+      + `<g clip-path="${clip}">` + oval(L ? 0.3 : -0.3, 0.2, 7.4, 6.3, `fill="${p.irisK()}" stroke="#1e0c06" stroke-width=".8"`)
+      + oval(L ? 0.3 : -0.3, 0.1, 2.95, 2.6, `fill="#100502"`)
+      + oval(L ? -0.2 : 0.2, 3.7, 4.3, 1.6, `fill="#ecba88" opacity=".72"`)
+      // 윗눈꺼풀 그늘
+      + path(L ? "M -13.7 -10.4 L 13.1 -6.6 L 12.3 -1.3 Q -.8 -5.7 -14.6 -4.1 Z" : "M -16 -6.1 L 10.7 -10 L 11.4 -4.7 Q -2.4 -5.2 -15.1 .2 Z", "#2a120c", ` opacity=".3"`) + `</g>`
+      // 반짝임: 위쪽 큰 것 + 작은 점들
+      + oval(L ? 3.5 : 2.1, L ? -1.9 : -2.7, 2.4, 1.75, `fill="#ffffff"`)
+      + dot(L ? 0.3 : -0.7, -1.2, 0.8, 0.9) + dot(L ? -3.1 : -3, L ? 2.2 : 3.1, 0.8, 0.85) + dot(L ? 3.7 : 3.6, L ? 2.6 : 1.6, 0.46, 0.8)
+      + `<g${flip}>`
+      // 짙은 윗속눈썹 (바깥이 두껍고 뾰족하게) + 바깥 속눈썹 + 아래 선 + 쌍꺼풀
+      + path("M -15.2 -.1 C -12.7 -5.7 -6.2 -8.6 1.4 -7.4 C 6.9 -6.5 9.9 -3.6 10.4 .1 C 8.4 -3.2 5.2 -5.2 1 -5.8 C -4.5 -6.6 -9.1 -5 -11.4 -1.8 C -12.1 -.7 -13.5 -.2 -15.2 -.1 Z", "#2c130b")
+      + line("M -12 -4.7 L -15 -6.6 M -9.2 -6.6 L -11.1 -8.9 M -5.9 -7.7 L -6.7 -10.1", "#2c130b", 1)
+      + line("M -11.3 1.2 C -8.6 4.4 -4.6 6.1 .5 6.6", "#6a3422", 0.82, 0.75) + line("M -10.3 2.4 L -12 3.5 M -7.8 4.4 L -8.9 5.8", "#6a3422", 0.6, 0.65)
+      + line("M -8.7 -9.3 C -3.5 -11 4.7 -10 9.3 -6.2", "#c9836a", 0.85, 0.8)
+      + `</g>`;
+  }
+  // 왼눈 가운데(x, y). 오른눈은 x=100에 대칭. 두 눈 안쪽 끝 사이는 약 17
+  const KID_EYE = { x: 82.15, y: 91 };
+  const kidEyes = (p) => `<g class="doll-eyes">${[-1, 1].map((side) => `<g transform="translate(${side < 0 ? KID_EYE.x : f1(200 - KID_EYE.x)} ${KID_EYE.y})">${kidEye(p, side)}</g>`).join("")}</g>`;
+  // 부드럽게 휜 눈썹. 머리 위에도 옅게 한 번 더 그려서 앞머리 사이로 비치게 해요
+  const kidBrows = (hairCol, op = 1) => `<g class="kid-brows"${op < 1 ? ` opacity="${op}"` : ""}>${both(`<g transform="translate(83 70.2) scale(.86) translate(-77 -67.6)">${path("M 68.2 69.2 C 72.6 66.2 79.2 65 85.8 66.8 L 85.5 68.1 C 79.2 66.9 73.6 67.7 69.1 70.2 Z", mix(dark(hairCol, 0.05), "#86503a", 0.66))}</g>`)}</g>`;
+  function kidHead(p, hairCol) {
+    return both(path(EAR_KID, p.face()) + line(EAR_KID, SKIN_L, 0.95, 0.9)
+        + `<ellipse cx="53.6" cy="99.6" rx="3.8" ry="6.4" transform="rotate(-18 53.6 99.6)" fill="#ffa99a" opacity=".45"/>` + line("M 56.8 93.6 C 51.8 93 49.8 98 51.6 102.6 C 52.6 105 54.6 106.4 56.6 105.2", "#e0907a", 1.1, 0.85))
+      + path(FACE_KID, p.face()) + line(FACE_KID, SKIN_L, 0.95)
+      + path("M 55.4 96 C 59 114 80 130.6 100 132 C 120 130.6 141 114 144.6 96 C 138 112 119 126.8 100 127.6 C 81 126.8 62 112 55.4 96 Z", "#eb9880", ` opacity=".13"`)
+      // 복숭아빛 볼 + 작은 반짝임
+      + `<g clip-path="${p.def("faceK", (id) => `<clipPath id="${id}"><path d="${FACE_KID}"/></clipPath>`)}">` // 볼터치는 얼굴 안에만
+      + both(`<ellipse cx="69" cy="111" rx="11" ry="7" fill="${p.radial("blushK", [[0, "#ff948a", 0.56], [0.6, "#ffa498", 0.28], [1, "#ffb2a6", 0]])}"/><circle cx="66.4" cy="108.8" r=".75" fill="#ffffff" opacity=".9"/><circle cx="69.6" cy="107" r=".5" fill="#ffffff" opacity=".85"/>`) + `</g>`
+      + kidEyes(p) + kidBrows(hairCol)
+      // 점처럼 작은 코
+      + `<ellipse cx="100" cy="108" rx="1.45" ry="1.15" fill="#e8947e"/><circle cx="99.4" cy="107.2" r=".55" fill="#ffffff" opacity=".9"/>`
+      // 활짝 웃는 산호색 입
+      + path("M 90.1 114.3 Q 100 116.3 110.2 114.1 C 108.4 118.7 104.8 120.8 100.2 120.8 C 95.7 120.8 92.1 118.7 90.1 114.3 Z", "#ea7d70")
+      + path("M 92.2 115.1 Q 100 116.4 108.2 114.8 L 107.3 116.4 Q 100 117.9 93.2 116.5 Z", "#ffffff")
+      + line("M 90.1 114.3 Q 100 116.3 110.2 114.1", "#a4443a", 1.35) + line("M 88.5 113.1 L 90.4 114.5 M 111.8 112.9 L 109.9 114.2", "#a4443a", 1.1)
+      + line("M 96 123.1 Q 100 124.2 104 123.1", "#efab9a", 1.15, 0.8);
+  }
+
+  // ───────── 엄마·남자 얼굴. adult: 어른(눈이 조금 작고 눈썹·입술이 또렷) ─────────
   function head(p, hairCol, boy, adult) {
+    if (!boy && !adult) return kidHead(p, hairCol); // 정연이
     const dx = boy ? 19.6 : 20.2, ey = boy ? 95 : 96;
     return both(path(EAR, p.face()) + line(EAR, SKIN_L, 0.95, 0.9) + line("M 57.6 90 C 54 89.8 54.2 95 57 97", SKIN_D, 0.95, 0.75))
       + path(FACE, p.face()) + line(FACE, SKIN_L, 1)
       + path("M 59 96 C 63 116 82 133.6 100 135.4 C 118 133.6 137 116 141 96 C 135 113 118 129.4 100 130.6 C 82 129.4 65 113 59 96 Z", "#e8937c", ` opacity="${boy ? 0.2 : 0.16}"`) // 부드러운 턱선 명암
       + (boy
         ? both(`<ellipse cx="70.6" cy="107" rx="9.4" ry="5.6" fill="${p.blush()}" opacity=".24"/>`)
-        : both(`<ellipse cx="71.4" cy="108.6" rx="11" ry="7.2" fill="${p.blush()}" opacity="${adult ? 0.75 : 1}"/>` + line("M 66.4 108 L 69 105.8 M 70.6 108.4 L 73.2 106.2", "#ffffff", 0.9, adult ? 0.45 : 0.8)))
+        : both(`<ellipse cx="71.4" cy="108.6" rx="11" ry="7.2" fill="${p.blush()}" opacity=".75"/>` + line("M 66.4 108 L 69 105.8 M 70.6 108.4 L 73.2 106.2", "#ffffff", 0.9, 0.45)))
       + eyes(p, f1(100 - dx), f1(100 + dx), ey - (adult ? 0.8 : 0), adult ? 0.9 : 1, boy)
-      + (boy ? both(path(BROW_M, dark(hairCol, 0.22))) : both(line(adult ? "M 69 78.4 C 73.4 74.6 81 73.6 89 76.8" : "M 68.6 78.2 C 73 74.8 80.4 73.8 88 76.6", browColor(hairCol), adult ? 1.5 : 1.25, 0.9)))
-      + (boy ? NOSE_M + MOUTH_M : NOSE + `<g transform="translate(100 117) scale(.9) translate(-100 -117)">${adult ? lips("#d94b78", "#e86692", "#a4345c") : lips("#ee6c9d", "#f788b3", "#bb446e")}</g>`);
+      + (boy ? both(path(BROW_M, dark(hairCol, 0.22))) : both(line("M 69 78.4 C 73.4 74.6 81 73.6 89 76.8", browColor(hairCol), 1.5, 0.9)))
+      + (boy ? NOSE_M + MOUTH_M : NOSE + `<g transform="translate(100 117) scale(.9) translate(-100 -117)">${lips("#d94b78", "#e86692", "#a4345c")}</g>`);
   }
 
   const UNDER_TOP = "M 81 142 L 87 141 Q 100 152 113 141 L 119 142 L 126 156 L 124 214 L 76 214 L 74 156 Z";
@@ -963,7 +1020,7 @@
     if (bottom) s += `<g class="lay-bottom">${drawBottom(bottom, p)}</g>`;
     if (top) s += `<g class="lay-top">${drawTop(top, p)}</g>`;
     if (dress) s += drawDress(dress, p);
-    s += hands(p) + headPart(head(p, col, hair === "boy") + hairFront(p, hair, col, cover) + (hat ? drawHat(hat, p) : ""));
+    s += hands(p) + headPart(head(p, col, hair === "boy") + hairFront(p, hair, col, cover) + (hair === "boy" ? "" : kidBrows(col, 0.42)) + (hat ? drawHat(hat, p) : ""));
     return wrap(p, s, opts.viewBox || "0 12 200 400", { cls: opts.cls || "doll", label: opts.label });
   }
 
@@ -990,7 +1047,7 @@
   function hairThumb(id, colorId) {
     const p = new Paint();
     const col = hairColor(colorId);
-    const s = hairBack(p, id, col, false) + limb(p, "M 94.6 114 L 105.4 114 L 106 140 Q 100 144.4 94 140 Z") + head(p, col, id === "boy") + hairFront(p, id, col, false);
+    const s = hairBack(p, id, col, false) + limb(p, "M 94.6 114 L 105.4 114 L 106 140 Q 100 144.4 94 140 Z") + head(p, col, id === "boy") + hairFront(p, id, col, false) + (id === "boy" ? "" : kidBrows(col, 0.42));
     return wrap(p, s, "4 -8 192 244", { cls: "thumb" });
   }
 
