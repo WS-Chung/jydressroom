@@ -117,6 +117,33 @@ try {
     return { melody: sc('d-melody'), chiikawa: sc('d-chiikawa') }; })()`);
   check("먼작귀 햄스터 그림 크기: 다른 캐릭터의 80%", Math.abs(chiiSize.chiikawa / chiiSize.melody - 0.8) < 0.01, JSON.stringify(chiiSize));
   check("없앤 옷: 무지개 원피스·꽃무늬 민소매 티·남색 반바지·반짝 불빛 운동화·연두 벙거지 모자", await evaluate(`['d-rainbow', 't-tank', 'b-navy', 's-light', 'h-bucket'].every((id) => !ITEMS.some((i) => i.id === id))`));
+  // 상의가 바지·치마의 캐릭터 그림을 가리지 않음: 모든 윗옷 × 캐릭터 바지·치마를 입혀 보고, 윗옷의 어느 조각도 캐릭터 그림 자리에 겹치지 않는지
+  const cover = await evaluate(`(() => {
+    const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:800px;opacity:0;pointer-events:none'; document.body.appendChild(box);
+    const bad = []; let n = 0;
+    for (const b of ITEMS.filter((i) => i.cat === 'bottom' && i.char)) for (const t of ITEMS.filter((i) => i.cat === 'top')) {
+      box.innerHTML = Doll.figure({ top: t.id, bottom: b.id, shoes: 'base-shoes' });
+      box.firstElementChild.style.cssText = 'width:400px;height:800px';
+      const m = box.querySelector('.lay-bottom .char-motif').getBoundingClientRect(); n++;
+      const pts = Array.from({ length: 121 }, (_, k) => [m.left + .5 + (m.width - 1) * (k % 11) / 10, m.top + .5 + (m.height - 1) * Math.floor(k / 11) / 10]);
+      // 윗옷 도형마다 그 점이 칠(또는 선) 안에 있는지 (비스듬한 소매는 네모 영역이 아니라 실제 모양으로)
+      const hit = [...box.querySelectorAll('.lay-top path, .lay-top circle, .lay-top rect, .lay-top ellipse, .lay-top polygon')].some((e) => { const inv = e.getScreenCTM().inverse();
+        return pts.some(([x, y]) => { const q = new DOMPoint(x, y).matrixTransform(inv); return e.getAttribute('fill') === 'none' ? e.isPointInStroke(q) : e.isPointInFill(q); }); });
+      if (hit) bad.push(t.id + '+' + b.id);
+    }
+    box.remove(); return { n, bad };
+  })()`);
+  check("윗옷을 입어도 바지·치마의 캐릭터 그림이 가려지지 않음 (모든 윗옷 × 캐릭터 바지·치마)", cover.n >= 60 && cover.bad.length === 0, `${cover.n}가지, 겹침 ${cover.bad.slice(0, 6).join(" ")}`);
+  // 모든 옷·머리·가족 그림이 깨지지 않고(NaN·undefined 없음), 무늬·명암 참조가 같은 그림 안에 있음
+  const art = await evaluate(`(() => {
+    const all = [...ITEMS, ...BASE, ...GIFTS].map((i) => Doll.thumb(i)).concat(HAIRS.flatMap((h) => HAIR_COLORS.map((c) => Doll.hairThumb(h.id, c.id))), ['dad', 'mom', 'twin'].map((w) => Doll.family(w)),
+      HAIRS.map((h) => Doll.figure({ dress: 'base-dress', shoes: 'base-shoes', hair: h.id, hat: 'h-cap' })));
+    const bad = all.filter((s) => /NaN|undefined|="null/.test(s) || !s.includes('<path')).length;
+    const lost = all.filter((s) => [...s.matchAll(/url\(#([\w-]+)\)/g)].some((m) => !s.includes('id="' + m[1] + '"'))).length;
+    const d = Doll.figure({ dress: 'd-dots', shoes: 'base-shoes' });
+    return { n: all.length, bad, lost, shade: d.includes('linearGradient') && d.includes('radialGradient'), blink: [d, ...['dad', 'mom', 'twin'].map((w) => Doll.family(w))].every((s) => s.includes('doll-eyes')) };
+  })()`);
+  check("그림: 모든 옷·머리 색·가족이 깨짐 없이 그려지고 명암(그라데이션)·눈 깜빡임이 있음", art.bad === 0 && art.lost === 0 && art.shade && art.blink, JSON.stringify(art));
   await click(`.tab[data-tab="dress"]`, 300);
 
   // 진짜 캐릭터 그림(PNG)을 넣었을 때: 그려 둔 칸·거울의 캐릭터 무늬 자리가 그 그림으로 바뀌는지 (시험용 그림으로 흉내)

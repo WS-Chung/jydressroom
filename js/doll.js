@@ -2,6 +2,10 @@
   옷 입히기 그림 (그림 파일 없이 SVG로 바로 그려요)
   - 정연이 한 사람을 같은 자리(viewBox 0 -20 200 400)에 겹겹이 그려서, 옷을 고르면 그 위에 '입혀져요'
     겹 순서: 뒷머리 → 몸 → (속옷) → 신발 → 바지·치마 → 윗옷 → 원피스 → 손 → 얼굴 → 앞머리 → 모자
+  - 화풍: 만화 캐릭터 (크고 반짝이는 눈, 작은 코와 입, 은은한 볼터치, 윤기 나는 머리, 부드러운 명암의 옷감)
+    · 모든 옷감은 cloth()로 그려요: 바탕(색·무늬) → 둥근 입체 명암 → (비단 광택·뜨개 결) → 같은 색의 진한 테두리
+    · 그림자는 검정 대신 자줏빛(SHADE)을 옅게 얹어서 색이 탁해지지 않게
+  - 윗옷은 허리까지만 와요(TOP_HEM). 바지·치마의 캐릭터 그림은 그 아래에 그려서 어떤 윗옷을 입어도 가려지지 않아요
   - 옷 모양·색·무늬는 js/data/items.js의 값으로 정해요 (shape, color, pattern, motif …)
   - 캐릭터 그림(마이멜로디·쿠로미·하츄핑·먼작귀 햄스터)은 집에서 쓰려고 단순하게 흉내 낸 그림이에요
 
@@ -16,7 +20,9 @@
   "use strict";
 
   const SKIN = "#ffe2cf";
-  const SKIN_L = "#e9b59c";
+  const SKIN_L = "#e3a58e"; // 살 테두리
+  const SKIN_D = "#d98d76"; // 살 위의 가는 선 (코·손가락·무릎)
+  const SHADE = "#4b1d4e";  // 옷·머리 그림자 (자줏빛)
   const ALL = [...(window.ITEMS || []), ...(window.BASE || [])];
   const byId = Object.fromEntries(ALL.map((i) => [i.id, i]));
   const HAIR_COLOR = Object.fromEntries((window.HAIR_COLORS || []).map((h) => [h.id, h.color]));
@@ -31,17 +37,26 @@
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   };
   const mix = (a, b, t) => { const A = rgb(a), B = rgb(b); return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join(""); };
-  const dark = (c, t = 0.3) => mix(c, "#3b2333", t);   // 테두리: 조금 진하게
+  const dark = (c, t = 0.3) => mix(c, "#3b2333", t);
   const light = (c, t = 0.5) => mix(c, "#ffffff", t);
+  const lum = (c) => { const [r, g, b] = rgb(c); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
+  const edge = (c) => (lum(c) > 0.93 ? "#cab9cd" : dark(c, 0.36)); // 옷 테두리: 같은 색의 진한 톤 (흰 옷은 연보라 회색)
   const f1 = (n) => +n.toFixed(1);
-  // 좌우 뒤집기 (x 좌표만 200 - x). M·L·Q·C·Z 처럼 좌표가 두 개씩 짝인 경로에만 씀
-  const mirror = (d) => { let i = 0; return d.replace(/-?\d+(\.\d+)?/g, (n) => (i++ % 2 === 0 ? String(f1(200 - +n)) : n)); };
-  const sh = (d, fill, line, extra = "") => `<path d="${d}" fill="${fill}" stroke="${line}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${extra ? " " + extra : ""}/>`;
 
-  // 한 번 그릴 때마다 무늬 id가 겹치지 않게 (한 화면에 그림이 여러 장)
+  // ───────── SVG 조각 ─────────
+  const path = (d, fill, extra = "") => `<path d="${d}" fill="${fill}"${extra}/>`;
+  const line = (d, color, w = 1.4, op = 1, extra = "") => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${op < 1 ? ` opacity="${op}"` : ""}${extra}/>`;
+  const stitch = (d, color = "#ffffff", op = 0.85) => line(d, color, 0.85, op, ` stroke-dasharray="2.4 2"`); // 박음선
+  const crease = (d, op = 0.22, w = 1.5) => line(d, SHADE, w, op);        // 주름 그림자
+  const glint = (d, op = 0.55, w = 1.8) => line(d, "#ffffff", w, op);     // 윤기
+  const wedge = (d, op = 0.12) => path(d, SHADE, ` opacity="${op}"`);     // 접힌 면
+  const both = (s) => s + `<g transform="matrix(-1 0 0 1 200 0)">${s}</g>`; // 왼쪽을 그리면 오른쪽도 (가운데 x=100)
+
+  // 한 번 그릴 때마다 무늬·명암 id가 겹치지 않게 (한 화면에 그림이 여러 장)
   let seq = 0;
+  const stops = (list) => list.map(([o, c, a]) => `<stop offset="${o}" stop-color="${c}"${a == null ? "" : ` stop-opacity="${a}"`}/>`).join("");
   class Paint {
-    constructor() { this.id = "dl" + (++seq).toString(36); this.defs = []; this.n = 0; }
+    constructor() { this.id = "dl" + (++seq).toString(36); this.defs = []; this.made = {}; this.n = 0; }
     fill(it, base) {
       base = base || it.color;
       if (!it.pattern) return base;
@@ -49,53 +64,100 @@
       this.defs.push(pattern(id, it.pattern, base, it.pc || "#ffffff"));
       return `url(#${id})`;
     }
+    def(key, make) {
+      const id = `${this.id}-${key}`;
+      if (!this.made[key]) { this.made[key] = true; this.defs.push(make(id)); }
+      return `url(#${id})`;
+    }
+    linear(key, list, x2 = 0, y2 = 1) { return this.def(key, (id) => `<linearGradient id="${id}" x1="0" y1="0" x2="${x2}" y2="${y2}">${stops(list)}</linearGradient>`); }
+    radial(key, list, cx = 0.5, cy = 0.5, r = 0.5) { return this.def(key, (id) => `<radialGradient id="${id}" cx="${cx}" cy="${cy}" r="${r}">${stops(list)}</radialGradient>`); }
+    // 옷감 명암: 가로(둥근 몸), 세로(위는 밝게 아래는 살짝 어둡게), 비스듬한 비단 광택
+    side() { return this.linear("side", [[0, SHADE, 0.22], [0.2, SHADE, 0.04], [0.37, "#ffffff", 0.18], [0.56, "#ffffff", 0], [0.8, SHADE, 0.05], [1, SHADE, 0.2]], 1, 0); }
+    drop() { return this.linear("drop", [[0, "#ffffff", 0.22], [0.4, "#ffffff", 0], [0.72, SHADE, 0], [1, SHADE, 0.14]]); }
+    gloss() { return this.linear("gloss", [[0, "#ffffff", 0], [0.3, "#ffffff", 0.34], [0.44, "#ffffff", 0.02], [0.62, "#ffffff", 0.2], [0.76, "#ffffff", 0]], 1, 1); }
+    knit() { return this.def("knit", (id) => `<pattern id="${id}" patternUnits="userSpaceOnUse" width="5" height="4"><path d="M .4 .4 L 2.5 3 L 4.6 .4" fill="none" stroke="${SHADE}" stroke-width=".7" opacity=".45"/><path d="M .4 1.6 L 2.5 4.2" fill="none" stroke="#ffffff" stroke-width=".6" opacity=".7"/></pattern>`); }
+    rib() { return this.def("rib", (id) => `<pattern id="${id}" patternUnits="userSpaceOnUse" width="3.2" height="8"><rect width="1.1" height="8" fill="${SHADE}" opacity=".28"/><rect x="1.4" width=".8" height="8" fill="#ffffff" opacity=".35"/></pattern>`); }
+    weave() { return this.def("weave", (id) => `<pattern id="${id}" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><path d="M0 1.5 H3.5 M3.5 5 H7 M1.5 3.5 V7 M5 0 V3.5" stroke="${SHADE}" stroke-width=".9" opacity=".3"/><path d="M0 2.8 H3.5 M3.5 6.3 H7" stroke="#ffffff" stroke-width=".7" opacity=".55"/></pattern>`); }
+    gold() { return this.linear("gold", [[0, "#fff6c4"], [0.32, "#ffd95a"], [0.68, "#e5a41b"], [1, "#ffe58c"]]); }
+    // 살
+    face() { return this.radial("face", [[0, "#fff1e8"], [0.66, "#ffe1ce"], [1, "#f8c6ac"]], 0.43, 0.38, 0.66); }
+    limb() { return this.linear("limb", [[0, "#f4bfa5"], [0.34, "#ffe6d6"], [0.64, "#ffdecb"], [1, "#f2bba1"]], 1, 0); }
+    blush() { return this.radial("blush", [[0, "#ff6a84", 0.58], [0.55, "#ff7f93", 0.3], [1, "#ff8fa0", 0]]); }
+    iris() { return this.linear("iris", [[0, "#22090f"], [0.44, "#47201f"], [0.76, "#8a4a34"], [1, "#d08a58"]]); }
+    hair(c) { return this.linear("hair" + c.slice(1), [[0, light(c, 0.15)], [0.42, c], [1, dark(c, 0.22)]]); }
+  }
+
+  // 옷감 한 조각
+  function cloth(p, d, fill, color, o = {}) {
+    let s = path(d, fill) + path(d, p.side()) + path(d, p.drop());
+    if (o.gloss) s += path(d, p.gloss());
+    if (o.knit) s += path(d, p.knit(), ` opacity="${o.knit}"`);
+    if (o.rib) s += path(d, p.rib());
+    if (o.weave) s += path(d, p.weave());
+    s += line(d, o.edge || edge(color), o.w || 1.4);
+    return o.op ? `<g opacity="${o.op}">${s}</g>` : s;
   }
 
   // ───────── 작은 그림 ─────────
-  function heart(cx, cy, s, fill, line) {
-    return `<path d="M ${f1(cx)} ${f1(cy + s)} C ${f1(cx - s * 1.9)} ${f1(cy - s * 0.1)} ${f1(cx - s * 0.9)} ${f1(cy - s * 1.6)} ${f1(cx)} ${f1(cy - s * 0.45)} C ${f1(cx + s * 0.9)} ${f1(cy - s * 1.6)} ${f1(cx + s * 1.9)} ${f1(cy - s * 0.1)} ${f1(cx)} ${f1(cy + s)} Z" fill="${fill}"${line ? ` stroke="${line}" stroke-width="1.5" stroke-linejoin="round"` : ""}/>`;
+  function heart(cx, cy, s, fill, lineCol) {
+    return `<path d="M ${f1(cx)} ${f1(cy + s)} C ${f1(cx - s * 1.9)} ${f1(cy - s * 0.1)} ${f1(cx - s * 0.9)} ${f1(cy - s * 1.6)} ${f1(cx)} ${f1(cy - s * 0.45)} C ${f1(cx + s * 0.9)} ${f1(cy - s * 1.6)} ${f1(cx + s * 1.9)} ${f1(cy - s * 0.1)} ${f1(cx)} ${f1(cy + s)} Z" fill="${fill}"${lineCol ? ` stroke="${lineCol}" stroke-width="1.3" stroke-linejoin="round"` : ""}/>`;
   }
-  function star(cx, cy, r, fill, line) {
+  function star(cx, cy, r, fill, lineCol) {
     const pts = [];
     for (let k = 0; k < 10; k++) {
       const a = -Math.PI / 2 + (k * Math.PI) / 5;
-      const rr = k % 2 ? r * 0.45 : r;
+      const rr = k % 2 ? r * 0.47 : r;
       pts.push(`${f1(cx + rr * Math.cos(a))},${f1(cy + rr * Math.sin(a))}`);
     }
-    return `<polygon points="${pts.join(" ")}" fill="${fill}"${line ? ` stroke="${line}" stroke-width="1.4" stroke-linejoin="round"` : ""}/>`;
+    return `<polygon points="${pts.join(" ")}" fill="${fill}"${lineCol ? ` stroke="${lineCol}" stroke-width="1.2" stroke-linejoin="round"` : ""}/>`;
   }
+  // 네 갈래 반짝임
+  const twinkle = (x, y, r, color = "#ffffff", op = 1) => `<path d="M ${x} ${f1(y - r)} Q ${x} ${y} ${f1(x + r)} ${y} Q ${x} ${y} ${x} ${f1(y + r)} Q ${x} ${y} ${f1(x - r)} ${y} Q ${x} ${y} ${x} ${f1(y - r)} Z" fill="${color}"${op < 1 ? ` opacity="${op}"` : ""}/>`;
   function flower(cx, cy, fill, s = 1, mid = "#ffd54f") {
     let o = "";
     for (let k = 0; k < 5; k++) {
       const a = -Math.PI / 2 + (k * 2 * Math.PI) / 5;
       o += `<circle cx="${f1(cx + 2.9 * s * Math.cos(a))}" cy="${f1(cy + 2.9 * s * Math.sin(a))}" r="${f1(2.5 * s)}" fill="${fill}"/>`;
     }
-    return o + `<circle cx="${cx}" cy="${cy}" r="${f1(1.8 * s)}" fill="${mid}"/>`;
+    return o + `<circle cx="${cx}" cy="${cy}" r="${f1(1.8 * s)}" fill="${mid}"/><circle cx="${f1(cx - 0.5 * s)}" cy="${f1(cy - 0.6 * s)}" r="${f1(0.65 * s)}" fill="#ffffff" opacity=".8"/>`;
   }
+  const leaf = (x, y, r, s = 1) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})"><path d="M 0 0 C 2 -3.4 6.4 -3.4 8.6 0 C 6.4 3.4 2 3.4 0 0 Z" fill="#7cc47f"/><path d="M 1 0 L 7 0" stroke="#4f9a57" stroke-width=".6"/></g>`;
   function berry(cx, cy, s = 1) {
-    return `<g transform="translate(${cx} ${cy}) scale(${s})"><path d="M -5 -2 Q -6 6 0 9 Q 6 6 5 -2 Q 0 -5 -5 -2 Z" fill="#e53935"/><path d="M -4.5 -3 L -1.5 -1 L 0 -5 L 1.5 -1 L 4.5 -3 L 2.5 0 L -2.5 0 Z" fill="#43a047"/><circle cx="-2" cy="2" r=".7" fill="#ffe082"/><circle cx="2" cy="3" r=".7" fill="#ffe082"/><circle cx="0" cy="6" r=".7" fill="#ffe082"/></g>`;
+    return `<g transform="translate(${cx} ${cy}) scale(${s})"><path d="M -5 -2 Q -6 6 0 9 Q 6 6 5 -2 Q 0 -5 -5 -2 Z" fill="#e53935"/><path d="M 1 -2.6 Q 5.4 -2 4.6 2 Q 3.4 6 .4 8.2 Q 3 3 1 -2.6 Z" fill="#b71c2c" opacity=".55"/><path d="M -4.5 -3 L -1.5 -1 L 0 -5 L 1.5 -1 L 4.5 -3 L 2.5 0 L -2.5 0 Z" fill="#43a047"/><circle cx="-2" cy="2" r=".7" fill="#ffe082"/><circle cx="2" cy="3" r=".7" fill="#ffe082"/><circle cx="0" cy="6" r=".7" fill="#ffe082"/><ellipse cx="-3" cy="0.4" rx="1" ry="1.5" fill="#ffffff" opacity=".6"/></g>`;
   }
+  // 새틴 리본
   function bow(x, y, color, s = 1) {
-    const L = dark(color);
-    return `<g transform="translate(${x} ${y}) scale(${s})"><path d="M -2 2 L -6 12 M 2 2 L 6 12" stroke="${L}" stroke-width="4.4" stroke-linecap="round"/><path d="M -2 2 L -6 12 M 2 2 L 6 12" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/><path d="M 0 0 L -11 -7 Q -14 0 -11 7 Z" fill="${color}" stroke="${L}" stroke-width="1.6" stroke-linejoin="round"/><path d="M 0 0 L 11 -7 Q 14 0 11 7 Z" fill="${color}" stroke="${L}" stroke-width="1.6" stroke-linejoin="round"/><circle r="3.2" fill="${color}" stroke="${L}" stroke-width="1.4"/></g>`;
+    const L = edge(color), D = dark(color, 0.2), H = light(color, 0.65);
+    const half = path("M -1.4 1.6 C -3.6 5.4 -5.6 9 -8.6 12.4 L -5.4 11.8 L -4.4 15 C -2.8 10.4 -1 6 1.4 2.2 Z", color, ` stroke="${L}" stroke-width="1" stroke-linejoin="round"`)
+      + path("M 0 -.6 C -3.8 -5.2 -9 -9.2 -12.2 -6.8 C -14.8 -4 -14.8 4 -12.2 6.8 C -9 9.2 -3.8 5.2 0 .6 Z", color, ` stroke="${L}" stroke-width="1.2" stroke-linejoin="round"`)
+      + path("M -1.8 -.6 C -5 -2.8 -8.4 -2.8 -11 -1.2 C -9 1.4 -5.4 2.2 -1.8 .8 Z", D, ` opacity=".55"`)
+      + line("M -11.4 -4.6 C -9 -6.2 -6 -5 -3.6 -2.8", H, 1.4, 0.9);
+    return `<g transform="translate(${x} ${y}) scale(${s})">${half}<g transform="scale(-1 1)">${half}</g><rect x="-3.2" y="-3.6" width="6.4" height="7.2" rx="2.6" fill="${color}" stroke="${L}" stroke-width="1.1"/><path d="M -1.6 -2.2 Q 0 -2.9 1.4 -2.3" stroke="${H}" stroke-width="1.1" fill="none" stroke-linecap="round"/></g>`;
   }
-  const tie = (x, y) => `<circle cx="${x}" cy="${y}" r="4.8" fill="#ff6b9a" stroke="#d94a78" stroke-width="1.5"/>`;
+  // 머리 방울
+  const tie = (x, y) => `<circle cx="${x}" cy="${y}" r="5" fill="#ff6b9a" stroke="#cf4774" stroke-width="1.2"/><path d="M ${x - 3.4} ${y + 1.8} Q ${x} ${y + 4.8} ${x + 3.4} ${y + 1.8}" stroke="#b92f63" stroke-width="1.2" fill="none" opacity=".6"/><circle cx="${x - 1.6}" cy="${y - 1.7}" r="1.6" fill="#ffffff" opacity=".9"/>`;
+  // 단추·진주
+  const button = (x, y, r, c = "#ffffff") => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="${edge(c)}" stroke-width=".85"/><path d="M ${f1(x - r * 0.62)} ${f1(y + r * 0.3)} Q ${x} ${f1(y + r)} ${f1(x + r * 0.62)} ${f1(y + r * 0.3)}" fill="none" stroke="${SHADE}" stroke-width=".7" opacity=".35"/><circle cx="${f1(x - r * 0.3)}" cy="${f1(y - r * 0.34)}" r="${f1(r * 0.36)}" fill="#ffffff"/>`;
+  // 보석
+  const gem = (x, y, r, c) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="${dark(c, 0.35)}" stroke-width=".9"/><path d="M ${f1(x - r * 0.72)} ${y} L ${x} ${f1(y - r * 0.72)} L ${f1(x + r * 0.72)} ${y} L ${x} ${f1(y + r * 0.72)} Z" fill="${light(c, 0.45)}" opacity=".75"/><circle cx="${f1(x - r * 0.3)}" cy="${f1(y - r * 0.36)}" r="${f1(r * 0.28)}" fill="#ffffff"/>`;
 
   function pattern(id, kind, bg, fg) {
     const open = (w, h) => `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${bg}"/>`;
+    const dot = (x, y) => `<circle cx="${x}" cy="${y + 0.6}" r="2.5" fill="${SHADE}" opacity=".14"/><circle cx="${x}" cy="${y}" r="2.35" fill="${fg}"/><circle cx="${x - 0.7}" cy="${y - 0.7}" r=".7" fill="#ffffff" opacity=".85"/>`;
+    const bloom = (x, y, s) => leaf(x + 1, y + 2, 28, s * 0.8) + leaf(x - 1, y + 1, 196, s * 0.65) + flower(x, y, fg, s);
     let s;
     switch (kind) {
-      case "dots": s = open(14, 14) + `<circle cx="3.5" cy="3.5" r="2.3" fill="${fg}"/><circle cx="10.5" cy="10.5" r="2.3" fill="${fg}"/>`; break;
-      case "stripes": s = open(12, 12) + `<rect width="12" height="5" fill="${fg}"/>`; break;
-      case "gingham": s = open(12, 12) + `<rect width="6" height="12" fill="${fg}" opacity=".45"/><rect width="12" height="6" fill="${fg}" opacity=".45"/>`; break;
-      case "flowers": s = open(26, 26) + flower(7, 7, fg, 0.9) + flower(20, 19, fg, 0.75); break;
-      case "hearts": s = open(18, 18) + heart(5, 5, 2.6, fg) + heart(14, 14, 2.6, fg); break;
-      case "stars": s = open(22, 22) + star(6, 6, 3.6, fg) + star(16, 16, 2.6, fg); break;
-      case "berries": s = open(26, 26) + berry(8, 9, 0.9) + berry(20, 21, 0.75); break;
-      case "rainbow": s = open(10, 42) + RAINBOW.map((c, k) => `<rect y="${k * 7}" width="10" height="7" fill="${c}"/>`).join(""); break;
-      case "sparkle": s = open(28, 28) + star(7, 8, 2.6, fg) + `<circle cx="20" cy="19" r="1.3" fill="${fg}"/><circle cx="22" cy="5" r="0.9" fill="${fg}"/>` + star(12, 22, 1.7, fg); break;
-      case "denim": s = open(6, 6) + `<path d="M0 6 L6 0" stroke="${fg}" stroke-width=".8" opacity=".3"/>`; break;
-      case "quilt": s = open(40, 16) + `<path d="M0 15 L40 15" stroke="${fg}" stroke-width="1.6"/>`; break;
+      case "dots": s = open(14, 14) + dot(3.5, 3.5) + dot(10.5, 10.5); break;
+      case "stripes": s = open(12, 12) + `<rect width="12" height="5" fill="${fg}"/><rect y="5" width="12" height=".7" fill="${SHADE}" opacity=".16"/><rect y="8.2" width="12" height=".7" fill="${fg}" opacity=".65"/>`; break;
+      case "gingham": s = open(12, 12) + `<rect width="6" height="12" fill="${fg}" opacity=".42"/><rect width="12" height="6" fill="${fg}" opacity=".42"/><rect width="6" height="6" fill="${fg}" opacity=".22"/><path d="M3 0V12 M0 3H12 M9 0V12 M0 9H12" stroke="#ffffff" stroke-width=".4" opacity=".45"/>`; break;
+      case "flowers": s = open(28, 28) + bloom(8, 8, 0.92) + bloom(21, 21, 0.76) + `<circle cx="22" cy="6" r="1" fill="${fg}" opacity=".8"/><circle cx="6" cy="21" r="1.2" fill="${fg}" opacity=".7"/>`; break;
+      case "hearts": s = open(18, 18) + heart(5, 5, 2.7, fg) + heart(14, 14, 2.7, fg) + `<circle cx="4" cy="3.8" r=".6" fill="#ff8fbd"/><circle cx="13" cy="12.8" r=".6" fill="#ff8fbd"/><circle cx="14" cy="4" r=".7" fill="${fg}" opacity=".7"/>`; break;
+      case "stars": s = open(22, 22) + star(6, 6, 3.6, fg) + star(16, 16, 2.7, fg) + twinkle(17, 4.5, 1.6, "#ffffff", 0.85) + `<circle cx="4.5" cy="17" r=".7" fill="${fg}" opacity=".8"/>`; break;
+      case "berries": s = open(26, 26) + leaf(11, 13, 30, 0.5) + berry(8, 9, 0.9) + berry(20, 21, 0.75) + flower(21, 6, "#ffd1dc", 0.45) + flower(6, 21, "#ffd1dc", 0.38); break;
+      case "rainbow": s = open(10, 42) + RAINBOW.map((c, k) => `<rect y="${k * 7}" width="10" height="7" fill="${c}"/><rect y="${k * 7}" width="10" height=".7" fill="#ffffff" opacity=".75"/>`).join(""); break;
+      case "sparkle": s = open(28, 28) + twinkle(7, 8, 4, fg) + `<circle cx="20" cy="18" r="1.2" fill="${fg}"/><circle cx="23" cy="5" r=".9" fill="${fg}"/><circle cx="4" cy="19" r=".7" fill="${fg}" opacity=".7"/>` + twinkle(13, 22, 2.8, fg, 0.9) + twinkle(22, 25, 1.8, fg, 0.7); break;
+      case "denim": s = open(6, 6) + `<path d="M0 6 L6 0 M-1 1 L1 -1 M5 7 L7 5" stroke="${fg}" stroke-width=".9" opacity=".3"/><path d="M0 3 L3 0 M3 6 L6 3" stroke="${SHADE}" stroke-width=".7" opacity=".22"/><circle cx="4.5" cy="4.5" r=".5" fill="${fg}" opacity=".35"/>`; break;
+      case "quilt": s = open(12, 12) + `<path d="M0 12 L12 0" stroke="${fg}" stroke-width=".7" opacity=".3"/><circle cx="3" cy="3" r=".6" fill="#ffffff" opacity=".35"/>`; break;
       default: s = open(10, 10);
     }
     return s + "</pattern>";
@@ -103,13 +165,13 @@
 
   // 옷에 그리는 그림 (가운데 0,0 · 크기 약 지름 26)
   const MOTIFS = {
-    heart: () => heart(0, 0, 8, "#ff6b9a", "#d94a78"),
-    star: () => star(0, 0, 11, "#ffe082", "#e0b33a"),
-    berry: () => berry(0, -1, 1.8),
-    flower: () => flower(0, 0, "#ff8fab", 2),
-    chick: () => `<path d="M -1 -10 Q 0 -15 3 -11" stroke="#e0a800" stroke-width="1.4" fill="none"/><circle r="10" fill="#ffd54f" stroke="#e0a800" stroke-width="1.4"/><circle cx="-3.5" cy="-2" r="1.4" fill="#333"/><circle cx="3.5" cy="-2" r="1.4" fill="#333"/><path d="M -2.5 1.5 L 2.5 1.5 L 0 4.5 Z" fill="#ff8a00"/><ellipse cx="-6.5" cy="2.5" rx="1.8" ry="1.1" fill="#ff8a80" opacity=".7"/><ellipse cx="6.5" cy="2.5" rx="1.8" ry="1.1" fill="#ff8a80" opacity=".7"/>`,
-    bear: () => `<circle cx="-8" cy="-8" r="4.5" fill="#a1673f"/><circle cx="8" cy="-8" r="4.5" fill="#a1673f"/><circle r="10.5" fill="#a1673f"/><ellipse cy="3" rx="5" ry="4" fill="#f6e6d0"/><circle cx="-4" cy="-2" r="1.4" fill="#333"/><circle cx="4" cy="-2" r="1.4" fill="#333"/><ellipse cy="1.6" rx="1.8" ry="1.2" fill="#333"/>`,
-    robot: () => `<line x1="0" y1="-14" x2="0" y2="-9" stroke="#90a4ae" stroke-width="1.6"/><circle cy="-15" r="2.2" fill="#ff5252"/><rect x="-14" y="-4" width="3" height="7" rx="1" fill="#90a4ae"/><rect x="11" y="-4" width="3" height="7" rx="1" fill="#90a4ae"/><rect x="-11" y="-9" width="22" height="17" rx="4" fill="#e3eaee" stroke="#78909c" stroke-width="1.4"/><circle cx="-5" cy="-1.5" r="3" fill="#4fc3f7" stroke="#0288d1" stroke-width="1"/><circle cx="5" cy="-1.5" r="3" fill="#4fc3f7" stroke="#0288d1" stroke-width="1"/><rect x="-5" y="3.5" width="10" height="2.4" rx="1" fill="#78909c"/>`,
+    heart: () => heart(0, 0, 8.4, "#ff6b9a", "#c93f72") + `<path d="M -7.4 -4 C -6.4 -7 -3.4 -7.6 -2 -5.8" stroke="#ffffff" stroke-width="1.8" fill="none" stroke-linecap="round" opacity=".85"/>` + `<g opacity=".8">${heart(0, 0, 5.4, "none", "#ffffff").replace('stroke-width="1.3"', 'stroke-width=".7" stroke-dasharray="1.8 1.6"')}</g>`,
+    star: () => star(0, 0, 11.4, "#ffd95a", "#cf9417") + star(0, 0.4, 6.4, "#fff2ae") + twinkle(-3.4, -3.4, 2.8),
+    berry: () => berry(0, -1, 1.85),
+    flower: () => leaf(3, 5, 35, 1.1) + leaf(-3, 5, 148, 1.1) + flower(0, 0, "#ff8fab", 2.1, "#ffd54f") + flower(0, 0, "#ffc2d2", 1.05, "#ffd54f"),
+    chick: () => `<path d="M -1 -10 Q 0 -15 3 -11" stroke="#d99a00" stroke-width="1.4" fill="none" stroke-linecap="round"/><circle r="10.2" fill="#ffd54f" stroke="#d99a00" stroke-width="1.2"/><path d="M 4 -8.6 C 10 -4 9 6 1 9.6 C 6 4 7 -3 4 -8.6 Z" fill="#f0b400" opacity=".45"/><ellipse cx="-4" cy="-6" rx="3" ry="1.8" fill="#fff6c2"/><circle cx="-3.5" cy="-1.8" r="1.7" fill="#2f2230"/><circle cx="3.5" cy="-1.8" r="1.7" fill="#2f2230"/><circle cx="-3" cy="-2.4" r=".6" fill="#fff"/><circle cx="4" cy="-2.4" r=".6" fill="#fff"/><path d="M -2.5 1.6 Q 0 .6 2.5 1.6 L 0 4.8 Z" fill="#ff8a00"/><ellipse cx="-6.4" cy="2.6" rx="1.9" ry="1.2" fill="#ff7f8a" opacity=".65"/><ellipse cx="6.4" cy="2.6" rx="1.9" ry="1.2" fill="#ff7f8a" opacity=".65"/>`,
+    bear: () => `<circle cx="-8" cy="-8" r="4.6" fill="#a1673f" stroke="#7a4a2a" stroke-width=".9"/><circle cx="8" cy="-8" r="4.6" fill="#a1673f" stroke="#7a4a2a" stroke-width=".9"/><circle cx="-8" cy="-8" r="2.1" fill="#e8b9a0"/><circle cx="8" cy="-8" r="2.1" fill="#e8b9a0"/><circle r="10.6" fill="#ad7248" stroke="#7a4a2a" stroke-width="1"/><ellipse cx="-3.6" cy="-6.4" rx="3.4" ry="1.8" fill="#c8906a" opacity=".8"/><ellipse cy="3.2" rx="5.2" ry="4.1" fill="#f8ead6"/><circle cx="-4" cy="-1.8" r="1.6" fill="#2f2230"/><circle cx="4" cy="-1.8" r="1.6" fill="#2f2230"/><circle cx="-3.5" cy="-2.4" r=".55" fill="#fff"/><circle cx="4.5" cy="-2.4" r=".55" fill="#fff"/><ellipse cy="1.7" rx="1.9" ry="1.3" fill="#3b2723"/><path d="M -1.8 4.4 Q 0 5.8 1.8 4.4" stroke="#7a4a2a" stroke-width=".8" fill="none"/><ellipse cx="-7" cy="2" rx="1.7" ry="1.1" fill="#ff8a80" opacity=".6"/><ellipse cx="7" cy="2" rx="1.7" ry="1.1" fill="#ff8a80" opacity=".6"/>`,
+    robot: () => `<line x1="0" y1="-14" x2="0" y2="-9" stroke="#90a4ae" stroke-width="1.6"/><circle cy="-15" r="2.4" fill="#ff5252"/><circle cx="-.7" cy="-15.7" r=".8" fill="#fff"/><rect x="-14" y="-4" width="3.4" height="7.4" rx="1.2" fill="#90a4ae"/><rect x="10.6" y="-4" width="3.4" height="7.4" rx="1.2" fill="#90a4ae"/><rect x="-11" y="-9" width="22" height="17.4" rx="4.6" fill="#e7eef2" stroke="#6d838f" stroke-width="1.2"/><path d="M -8.6 -6.6 Q 0 -8.4 8.6 -6.6" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="-5" cy="-1.4" r="3.2" fill="#4fc3f7" stroke="#0277bd" stroke-width="1"/><circle cx="5" cy="-1.4" r="3.2" fill="#4fc3f7" stroke="#0277bd" stroke-width="1"/><circle cx="-4" cy="-2.5" r="1" fill="#fff"/><circle cx="6" cy="-2.5" r="1" fill="#fff"/><rect x="-5" y="3.6" width="10" height="2.6" rx="1.2" fill="#78909c"/><path d="M -2.4 3.8 V 6 M .2 3.8 V 6 M 2.8 3.8 V 6" stroke="#e7eef2" stroke-width=".6"/>`,
     melody: () => {
       const P = "#f59ec2", L = "#d97aa2";
       return `<ellipse cx="-7.5" cy="-15" rx="5" ry="11" transform="rotate(-16 -7.5 -15)" fill="${P}" stroke="${L}" stroke-width="1.2"/><ellipse cx="7.5" cy="-15" rx="5" ry="11" transform="rotate(16 7.5 -15)" fill="${P}" stroke="${L}" stroke-width="1.2"/><circle r="12.5" fill="${P}" stroke="${L}" stroke-width="1.2"/><ellipse cy="3" rx="10" ry="8" fill="#fff"/><ellipse cx="-4" cy="2" rx="1.2" ry="1.8" fill="#2b2b2b"/><ellipse cx="4" cy="2" rx="1.2" ry="1.8" fill="#2b2b2b"/><ellipse cy="5" rx="1.5" ry="1" fill="#ffd54f"/>${flower(11, -23, "#ff6fa8", 0.9, "#ffe082")}`;
@@ -155,58 +217,116 @@
   }
 
   // ───────── 몸 (정연이·정우 같은 크기) ─────────
-  const ARM_L = "M 76 150 Q 64 192 61 230";
-  const ARM_R = "M 124 150 Q 136 192 139 230";
-  const LEG_L = "M 78 222 L 99 222 L 96 346 L 83 346 Z";
-  const LEG_R = "M 101 222 L 122 222 L 117 346 L 104 346 Z";
-  const TORSO = "M 76 140 Q 100 134 124 140 L 129 152 L 124 200 L 126 228 L 74 228 L 76 200 L 71 152 Z";
+  const NECK = "M 92.6 114 L 107.4 114 L 108.4 137.4 Q 100 144.6 91.6 137.4 Z";
+  const TORSO = "M 91 136.4 C 85 139.4 78 139 74 143 L 71 152 L 75.6 176 C 77.8 188 76 192 76 200 L 74 228 L 126 228 L 124 200 C 124 192 122.2 188 124.4 176 L 129 152 L 126 143 C 122 139 115 139.4 109 136.4 Z";
+  const ARM = "M 83 141 C 74 142 70 150 68.4 160 C 66.4 174 63 186 60.4 197 C 58.4 208 56.4 218 56 228 L 65 230 C 66.6 220 68.6 210 71 200 C 73.8 190 76.6 180 77.6 170 C 79 161 82 154 86.4 150 Z";
+  const HAND = "M 56 226.6 C 53.4 231 52.4 237 54 241.2 C 55.4 244.8 58.8 246.2 61.8 245 C 65 243.6 66.4 240.2 66.2 236.2 C 68.2 237.2 70.4 235.8 69.6 233.4 C 68.8 231.2 66.6 230.2 65.4 228.6 Z";
+  const LEG = "M 78.8 222 C 78.4 247 80 266 82.2 283 C 80.8 298 81.8 320 84.8 347 L 94.6 347 C 96.4 326 97.8 306 96.8 286 C 98.4 268 99.2 246 99.4 222 Z";
+  const FOOT = "M 84.8 344 C 82 350 81.4 356.6 86.4 359.2 C 90.6 361.2 96.6 359.6 97 355 C 97.2 351 95.8 347 94.6 344 Z";
+  const limb = (p, d) => path(d, p.limb()) + line(d, SKIN_L, 1.3);
+  function bodyBack(p) {
+    const leg = limb(p, FOOT) + limb(p, LEG) + `<ellipse cx="89.4" cy="283.6" rx="3.8" ry="5" fill="#ffffff" opacity=".35"/>` + line("M 85.8 290 Q 89.4 292 93.2 289.8", SKIN_D, 1, 0.45);
+    const arm = limb(p, ARM) + line("M 66.2 189.6 Q 68.8 191.4 71.2 190.4", SKIN_D, 0.9, 0.5);
+    return both(leg) + both(arm) + limb(p, TORSO) + limb(p, NECK)
+      + path("M 92.2 120 Q 100 134 107.8 120 L 108 128.6 Q 100 138 92 128.6 Z", "#d9795f", ` opacity=".26"`); // 턱 밑 그림자
+  }
+  const hands = (p) => both(limb(p, HAND) + line("M 57.8 239.6 L 57.4 244.4 M 61 240 L 61.2 244.8", SKIN_D, 0.8, 0.6) + `<ellipse cx="58" cy="233.4" rx="2" ry="3.4" fill="#ffffff" opacity=".35"/>`);
 
-  function bodyBack() {
-    const arm = (d) => `<path d="${d}" stroke="${SKIN_L}" stroke-width="16" fill="none" stroke-linecap="round"/><path d="${d}" stroke="${SKIN}" stroke-width="12.5" fill="none" stroke-linecap="round"/>`;
-    return sh(LEG_L, SKIN, SKIN_L) + sh(LEG_R, SKIN, SKIN_L)
-      + `<ellipse cx="89.5" cy="347" rx="9" ry="6" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/><ellipse cx="110.5" cy="347" rx="9" ry="6" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>`
-      + arm(ARM_L) + arm(ARM_R)
-      + `<rect x="92" y="112" width="16" height="32" rx="6" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>`
-      + sh(TORSO, SKIN, SKIN_L);
+  // ───────── 얼굴 ─────────
+  const FACE = "M 100 36 C 129 36 147 56 147 83 C 147 102 139 114.4 126 121.6 C 116.6 126.8 108 129.4 100 129.4 C 92 129.4 83.4 126.8 74 121.6 C 61 114.4 53 102 53 83 C 53 56 71 36 100 36 Z";
+  const EAR = "M 57 85.4 C 50.4 81.8 46.2 88.2 47.8 95 C 49.4 101.2 54.4 104 58.8 100.2 Z";
+  // 한쪽 눈 (가운데 0,0). side -1 왼쪽 눈 · 1 오른쪽 눈. 흰자·속눈썹은 좌우로 뒤집고, 눈동자의 반짝임은 같은 방향
+  function eye(p, side, boy) {
+    const flip = side > 0 ? ` transform="scale(-1 1)"` : "";
+    const ix = side < 0 ? 1 : -1; // 눈동자는 살짝 가운데로
+    const white = "M -8.8 -1.6 C -7.4 -8.6 -2.2 -10.6 2 -10 C 6.8 -9.4 9.6 -5 9.6 .4 C 9.6 6.4 5.6 10.4 .6 10.4 C -5.2 10.4 -9.4 5 -8.8 -1.6 Z";
+    const lash = boy
+      ? line("M -8.8 -3 C -6.8 -9 -2.4 -10.8 2.4 -10.4 C 6.6 -9.8 8.8 -7.4 9.8 -4.6", "#38222b", 1.9)
+      : line("M -10 -1.4 C -9 -8.8 -3.6 -11.8 2.2 -11.2 C 7 -10.6 10 -7.8 10.8 -4", "#3b212d", 2.5)
+        + line("M -9.4 -4 L -12.6 -5.6 M -7.8 -7.2 L -10.2 -10.2 M -5 -9.4 L -6.1 -12.2", "#3b212d", 1.15);
+    return `<g${flip}>${path(white, "#ffffff")}${path("M -8.6 -3 C -6 -9.4 5 -11 9.4 -4 C 4 -7.6 -3 -7.4 -8.6 -3 Z", "#b9a5c4", ` opacity=".45"`)}</g>`
+      + `<ellipse cx="${ix}" cy=".9" rx="7.3" ry="8.9" fill="${p.iris()}" stroke="#2a0f18" stroke-width=".8"/>`
+      + `<ellipse cx="${ix}" cy=".4" rx="3.5" ry="4.5" fill="#180910"/>`
+      + path(`M ${ix - 5} 4.4 Q ${ix} 10.8 ${ix + 5} 4.4 Q ${ix} 7.4 ${ix - 5} 4.4 Z`, "#ffc79c", ` opacity=".72"`)
+      + `<ellipse cx="${ix + 2.8}" cy="-3.9" rx="2.9" ry="3.3" fill="#ffffff"/><circle cx="${ix - 3.1}" cy="3.5" r="1.45" fill="#ffffff"/><circle cx="${ix + 4}" cy="2.9" r=".75" fill="#ffffff"/>`
+      + `<g${flip}>${lash}${line("M -6.8 -13.2 Q -.4 -16.6 6.4 -13.6", SKIN_D, 0.9, 0.65)}${line("M -5.4 9.2 Q .6 12.2 6 9.6", "#a96a5c", 0.8, 0.5)}</g>`;
   }
-  const hands = () => `<circle cx="60.5" cy="235" r="7.5" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/><circle cx="139.5" cy="235" r="7.5" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>`;
-  function head() {
-    return `<circle cx="54" cy="92" r="8" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/><circle cx="146" cy="92" r="8" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>`
-      + `<ellipse cx="100" cy="82" rx="47" ry="46" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>`
-      + `<g class="doll-eyes"><ellipse cx="82" cy="94" rx="5.2" ry="6.6" fill="#3a2433"/><ellipse cx="118" cy="94" rx="5.2" ry="6.6" fill="#3a2433"/><circle cx="84" cy="91.5" r="1.9" fill="#fff"/><circle cx="120" cy="91.5" r="1.9" fill="#fff"/></g>`
-      + `<ellipse cx="70" cy="107" rx="8" ry="5" fill="#ff9aa8" opacity=".55"/><ellipse cx="130" cy="107" rx="8" ry="5" fill="#ff9aa8" opacity=".55"/>`
-      + `<path d="M 93 107 Q 100 116 107 107 Q 100 110 93 107 Z" fill="#ff7b93" stroke="#e0607a" stroke-width="1.6" stroke-linejoin="round"/>`;
+  const eyes = (p, lx, rx, y, s, boy) => `<g class="doll-eyes"><g transform="translate(${lx} ${y}) scale(${s})">${eye(p, -1, boy)}</g><g transform="translate(${rx} ${y}) scale(${s})">${eye(p, 1, boy)}</g></g>`;
+  const browColor = (hairCol) => mix(dark(hairCol, 0.12), "#8a5a4c", 0.45);
+  function head(p, hairCol, boy) {
+    return both(path(EAR, p.face()) + line(EAR, SKIN_L, 1.4) + line("M 55 89 C 50.8 88.6 50.8 94.8 54 97", SKIN_D, 1.1, 0.8))
+      + path(FACE, p.face()) + line(FACE, SKIN_L, 1.4)
+      + both(`<ellipse cx="69.6" cy="108.6" rx="12" ry="8" fill="${p.blush()}"${boy ? ` opacity=".6"` : ""}/><ellipse cx="65.6" cy="106.4" rx="2.1" ry="1.1" fill="#ffffff" opacity=".65"/>`)
+      + eyes(p, 82, 118, 95.4, 1, boy)
+      + (boy ? "" : both(line("M 74 79.2 C 78 75.6 84.4 75 89.8 77.4", browColor(hairCol), 1.7, 0.85)))
+      // 코: 작은 선 하나 + 빛
+      + line("M 98.4 106.4 Q 100.4 108 102.2 106.4", SKIN_D, 1.25) + `<circle cx="99.2" cy="104" r="1.05" fill="#ffffff" opacity=".8"/>`
+      // 입: 살짝 벌린 웃음 + 윗니 + 혀 + 아랫입술 빛
+      + path("M 94.2 113 Q 100 111.6 105.8 113 C 104.9 117.6 102.8 119.8 100 119.8 C 97.2 119.8 95.1 117.6 94.2 113 Z", "#b0405a")
+      + path("M 95.3 113.3 Q 100 112.3 104.7 113.3 L 104.3 114.4 Q 100 113.7 95.7 114.4 Z", "#ffffff")
+      + path("M 96.4 117.8 C 97.7 115.6 102.3 115.6 103.6 117.8 C 102.6 119.1 101.5 119.6 100 119.6 C 98.5 119.6 97.4 119.1 96.4 117.8 Z", "#ff92a6")
+      + line("M 94.2 113 Q 100 111.6 105.8 113 C 104.9 117.6 102.8 119.8 100 119.8 C 97.2 119.8 95.1 117.6 94.2 113 Z", "#d7707f", 0.9)
+      + line("M 92.9 112 L 94.4 113.1 M 107.1 112 L 105.6 113.1", "#da8078", 0.85)
+      + line("M 97.2 122 Q 100 123 102.8 122", "#e59a88", 0.85, 0.65);
   }
+
   const UNDER_TOP = "M 81 142 L 87 141 Q 100 152 113 141 L 119 142 L 126 156 L 124 214 L 76 214 L 74 156 Z";
   const UNDER_BOT = "M 75 204 L 125 204 L 127 238 Q 113 243 101 238 L 100 232 L 99 238 Q 87 243 73 238 Z";
+  const underTop = (p) => cloth(p, UNDER_TOP, "#ffffff", "#ffffff") + line("M 87 141.6 Q 100 153 113 141.6", "#f6c9da", 2) + bow(100, 148.4, "#ffc7da", 0.34);
+  const underBot = (p) => cloth(p, UNDER_BOT, "#ffffff", "#ffffff") + stitch("M 75.4 208.4 L 124.6 208.4", "#f1a9c4") + bow(100, 208, "#ffc7da", 0.34);
 
-  // 소매: 팔 길을 따라 굵은 선으로 (pathLength 100 기준 얼마큼 덮을지)
-  function sleeves(kind, fill, line, opt = {}) {
+  // ───────── 소매·깃 (왼팔 모양. 오른팔은 뒤집어 그려요) ─────────
+  const SLEEVE = {
+    short: "M 86 137 C 75 137.4 69.4 145 66.8 155 L 63.2 168.4 Q 70.4 174 79.8 171.6 L 82.6 159 C 83.8 154.6 85.6 151.6 88.6 149 Z",
+    long: "M 86 137 C 75 137.4 69.4 146 67 157 C 64.8 172 61.4 186 59 198 C 56.8 209 54.4 218 53.4 227 Q 60.4 232.2 68.8 229.6 C 70 219.4 72 210 74.4 200.4 C 77 190 80 180 80.8 171 C 81.8 162 84 154 88.6 149 Z",
+    wide: "M 86 134 C 72 135 65.4 146 62.8 157 C 60.4 172 56.4 187 53.8 199 C 51.8 210 49.6 219 49.2 227 Q 59.4 235.4 71.8 230.6 C 73.4 219.4 75.4 210 78 200.4 C 80.6 190 83.8 180 84.6 171 C 85.6 162 87 155 91 149 Z",
+    puff: "M 86 137.4 C 76 133.4 62.4 140 61.2 152 C 60.4 161 66 168.2 73.6 167.6 C 79.4 167.2 83.4 163 84.8 157.6 C 87.4 151 88.2 143.6 86 137.4 Z",
+  };
+  const CUFF = {
+    short: "M 64.4 163.8 Q 71.8 169.8 80.8 167.2 L 79.8 171.6 Q 70.4 174 63.2 168.4 Z",
+    long: "M 54.4 220 Q 61.8 225 70 222.2 L 68.8 229.6 Q 60.4 232.2 53.4 227 Z",
+    wide: "M 49.8 219.2 Q 60 227 73.4 222 L 71.8 230.6 Q 59.4 235.4 49.2 227 Z",
+  };
+  function sleeves(p, kind, fill, color, o = {}) {
     if (!kind || kind === "none") return "";
     if (kind === "puff") {
-      return [[72, 155, -22], [128, 155, 22]].map(([x, y, r]) => `<g transform="rotate(${r} ${x} ${y})"><ellipse cx="${x}" cy="${y}" rx="12.5" ry="12" fill="${fill}" stroke="${line}" stroke-width="2"/><path d="M ${x - 9} ${y + 7} Q ${x} ${y + 12} ${x + 9} ${y + 7}" stroke="${line}" stroke-width="1.3" fill="none"/></g>`).join("");
+      return both(cloth(p, SLEEVE.puff, fill, color, { gloss: true })
+        + crease("M 66.6 160 L 69.6 153.6 M 71.8 163.4 L 73 155.6 M 77.4 163 L 76.6 156.4", 0.24, 1.3)
+        + glint("M 66.2 149 C 68.6 142.6 74 139.4 80 139", 0.6, 2.4)
+        + line("M 63 159.6 Q 71.4 171.2 83 161.4", edge(color), 2.6) + stitch("M 64.6 158.4 Q 72 168 82 160", "#ffffff", 0.75));
     }
-    const len = kind === "short" ? 33 : 92;
-    const w = opt.w || 21;
-    return (opt.arms || [ARM_L, ARM_R]).map((path) => {
-      return `<path d="${path}" pathLength="100" stroke-dasharray="${len + 2} 300" stroke="${line}" stroke-width="${w + 4}" fill="none"/><path d="${path}" pathLength="100" stroke-dasharray="${len} 300" stroke="${fill}" stroke-width="${w}" fill="none"/>`
-        + (opt.cuff ? `<path d="${path}" pathLength="100" stroke-dasharray="0 ${len - 7} 7 300" stroke="${opt.cuff}" stroke-width="${w}" fill="none"/>` : "");
-    }).join("");
+    const key = o.wide ? "wide" : kind === "short" ? "short" : "long";
+    let s = cloth(p, SLEEVE[key], fill, color, { knit: o.knit });
+    if (key === "short") s += glint("M 71.6 149 C 69 154 67.8 158.6 67 163", 0.45, 2) + crease("M 79 160 Q 77 164 73.4 165.6", 0.2);
+    else s += glint("M 71.4 150 C 68.4 164 64.6 180 61.2 193", 0.4, 2.4) + crease("M 65.4 188 Q 70.6 192.4 76.2 187.4 M 63.8 196.4 Q 68 198.6 72.6 195.6", 0.22);
+    if (o.quilt) s += crease("M 66 158 Q 75 164 86 157 M 60.8 177 Q 70 183.4 82.6 176 M 55.6 197 Q 65 204 78.4 196", 0.34, 1.8) + glint("M 67 162 Q 75 167.4 84 161.6 M 61.4 181.4 Q 70 187 81 180.6 M 56.4 201.4 Q 65 207.4 76.8 200.6", 0.45, 2);
+    if (o.cuff) s += cloth(p, CUFF[key], o.cuff, o.cuffColor || color, { rib: true });
+    else s += stitch(key === "short" ? "M 65 164.8 Q 71.8 170 80.4 168" : "M 54.8 222.6 Q 61.4 226.8 69.4 224.6", lum(color) > 0.85 ? edge(color) : "#ffffff", 0.75);
+    return both(s);
   }
 
-  function collar(kind, color, line, accent) {
-    if (kind === "round") return sh("M 100 143 C 95 154 82 154 79 141 L 90 136 Q 95 142 100 143 Z", color, line) + sh("M 100 143 C 105 154 118 154 121 141 L 110 136 Q 105 142 100 143 Z", color, line);
+  function collar(p, kind, color, accent) {
+    if (kind === "round") {
+      const half = "M 100 143.4 C 97 152.4 87.4 156.6 80.6 150 C 78.2 147.4 77.8 143.8 79.2 141 L 90.4 136.2 Q 94.4 142.4 100 143.4 Z";
+      return both(cloth(p, half, color, color, { gloss: true }) + stitch("M 97.4 146.6 C 94.4 151.8 87.6 153.8 82.6 148.8 C 81.2 147.2 80.8 145 81.2 143.4", lum(color) > 0.85 ? "#d7bfda" : "#ffffff", 0.9))
+        + button(100, 144.6, 1.8, "#ffd1e0");
+    }
     if (kind === "sailor") {
-      return sh("M 74 141 L 90 136 L 100 168 L 110 136 L 126 141 L 129 151 L 100 184 L 71 151 Z", accent, dark(accent))
-        + `<path d="M 76 148 L 100 176 L 124 148" stroke="#fff" stroke-width="1.8" fill="none"/>` + bow(100, 178, "#e53935", 0.8);
+      return cloth(p, "M 74 141 L 90 136 L 100 168 L 110 136 L 126 141 L 129 151 L 100 184.4 L 71 151 Z", accent, accent, { gloss: true })
+        + line("M 76 147.6 L 100 176.4 L 124 147.6", "#ffffff", 1.9) + line("M 78.6 146.6 L 100 172.2 L 121.4 146.6", "#ffffff", 0.9)
+        + bow(100, 179, "#e53935", 0.86);
     }
     if (kind === "frill") {
-      let o = "";
-      for (let k = 0; k <= 6; k++) {
-        const t = k / 6;
-        o += `<circle cx="${f1(82 + 36 * t)}" cy="${f1(139 + 9 * Math.sin(Math.PI * t))}" r="4.6" fill="${color}" stroke="${line}" stroke-width="1.4"/>`;
+      let back = "", front = "";
+      for (let k = 0; k <= 7; k++) {
+        const t = k / 7;
+        back += `<circle cx="${f1(81 + 38 * t)}" cy="${f1(140.4 + 11 * Math.sin(Math.PI * t))}" r="5" fill="${dark(color, 0.08)}" stroke="${edge(color)}" stroke-width="1"/>`;
       }
-      return o;
+      for (let k = 0; k <= 8; k++) {
+        const t = k / 8;
+        front += `<circle cx="${f1(82.4 + 35.2 * t)}" cy="${f1(138.8 + 9.4 * Math.sin(Math.PI * t))}" r="3.9" fill="${light(color, 0.25)}" stroke="${edge(color)}" stroke-width=".9"/>`;
+      }
+      return back + front + line("M 84.4 137.4 Q 100 152 115.6 137.4", color, 4) + stitch("M 84.4 137.4 Q 100 152 115.6 137.4", lum(color) > 0.85 ? "#d7bfda" : "#ffffff", 0.9);
     }
     return "";
   }
@@ -217,39 +337,75 @@
     for (let k = 1; k <= 2 * n; k++) d += ` L ${f1(xr - ((xr - xl) * k) / (2 * n))} ${k % 2 ? hem : hem - amp}`;
     return d + " Z";
   }
+  // 얇은 천이 겹겹이 (layers: [아래 끝, 왼쪽 x, 뾰족 개수, 뾰족 길이, 투명도, 색])
+  function tulle(p, top, layers, color) {
+    let o = layers.map(([hem, xl, n, amp, op, fill]) => cloth(p, zigzag(top, hem, xl, 200 - xl, n, amp), fill, color, { op, w: 1.1 })).join("");
+    const [hem, xl] = layers[layers.length - 1];
+    for (let k = -3; k <= 3; k++) o += glint(`M ${100 + k * 5.6} ${top + 6} Q ${f1(100 + k * 9)} ${(top + hem) / 2} ${f1(100 + k * ((100 - xl) / 3.6))} ${hem - 9}`, 0.38, 0.9) + crease(`M ${102.8 + k * 5.6} ${top + 8} Q ${f1(104 + k * 9)} ${(top + hem) / 2} ${f1(105 + k * ((100 - xl) / 3.6))} ${hem - 10}`, 0.12, 1.2);
+    return o + twinkle(80, top + 30, 3) + twinkle(118, top + 20, 2.4) + twinkle(106, top + 44, 2) + twinkle(66, top + 46, 2.2, "#ffffff", 0.85) + twinkle(136, top + 42, 2.6, "#ffffff", 0.85);
+  }
 
   // ───────── 원피스 ─────────
-  const BODICE = "M 74 141 L 90 136 Q 100 147 110 136 L 126 141 L 130 153 L 125 200 L 75 200 L 70 153 Z";
-  const BODICE_NS = "M 81 141 L 88 139 Q 100 151 112 139 L 119 141 L 126 156 L 125 200 L 75 200 L 74 156 Z";
+  const BODICE = "M 90 136 Q 100 147 110 136 C 117 137.6 123 139 126.8 142 L 130 154 C 126.4 166 123.6 182 125.4 200 L 74.6 200 C 76.4 182 73.6 166 70 154 L 73.2 142 C 77 139 83 137.6 90 136 Z";
+  const BODICE_NS = "M 88.6 138 Q 100 151.4 111.4 138 L 119 141 C 122 147 124 151 126 156 C 122.8 170 123.4 184 125.4 200 L 74.6 200 C 76.6 184 77.2 170 74 156 C 76 151 78 147 81 141 Z";
   const DSKIRT = {
-    aline: "M 76 196 L 124 196 Q 138 238 152 282 Q 126 292 100 290 Q 74 292 48 282 Q 62 238 76 196 Z",
-    long: "M 76 196 L 124 196 Q 142 262 156 330 Q 128 340 100 338 Q 72 340 44 330 Q 58 262 76 196 Z",
-    princess: "M 76 196 L 124 196 Q 152 250 170 324 Q 136 340 100 338 Q 64 340 30 324 Q 48 250 76 196 Z",
+    aline: "M 76 196 L 124 196 C 133 223 142 254 152.4 281.6 Q 139.6 290.4 126 286 Q 113.4 293.6 100 288.4 Q 86.6 293.6 74 286 Q 60.4 290.4 47.6 281.6 C 58 254 67 223 76 196 Z",
+    long: "M 76 196 L 124 196 C 137.6 238 148 289 156.4 329.4 Q 142.6 340 128.4 334.4 Q 114.8 343 100 336.6 Q 85.2 343 71.6 334.4 Q 57.4 340 43.6 329.4 C 52 289 62.4 238 76 196 Z",
+    princess: "M 76 196 L 124 196 C 148 233 162 279 170.4 323.6 Q 157 337.6 142 330.6 Q 129 342 114 334.4 Q 100 344 86 334.4 Q 71 342 58 330.6 Q 43 337.6 29.6 323.6 C 38 279 52 233 76 196 Z",
+  };
+  // 치마 주름: 아래 끝(hem)까지 접힌 면과 윤기. spread = 아래에서 벌어지는 정도
+  function skirtFolds(top, hem, spread) {
+    const x = (k) => f1(100 + k * spread), mid = (top + hem) / 2;
+    return both(wedge(`M 87 ${top + 3} C ${x(-0.4)} ${mid} ${x(-0.55)} ${hem - 20} ${x(-0.74)} ${hem - 1} L ${x(-0.55)} ${hem - 2} C ${x(-0.44)} ${hem - 22} ${x(-0.32)} ${mid} 89.6 ${top + 3} Z`, 0.13)
+      + crease(`M 80 ${top + 8} C ${x(-0.58)} ${mid - 6} ${x(-0.76)} ${hem - 28} ${x(-0.94)} ${hem - 9}`, 0.15, 1.6))
+      + wedge(`M 99 ${top + 8} C 98 ${mid} ${x(-0.1)} ${hem - 22} ${x(-0.12)} ${hem} L ${x(0.03)} ${hem - 1} C ${x(0.03)} ${hem - 24} 100.8 ${mid} 100.4 ${top + 8} Z`, 0.09)
+      + glint(`M 93.6 ${top + 10} C 91 ${mid} ${x(-0.26)} ${hem - 22} ${x(-0.36)} ${hem - 6}`, 0.34, 2.6)
+      + glint(`M 112 ${top + 18} C ${x(0.36)} ${mid} ${x(0.52)} ${hem - 24} ${x(0.72)} ${hem - 10}`, 0.22, 2.2);
+  }
+  const HEM_STITCH = {
+    aline: "M 50.8 277 Q 61.6 284.4 74 281 Q 86.8 288.4 100 283.4 Q 113.2 288.4 126 281 Q 138.4 284.4 149.2 277",
+    long: "M 46.6 324.6 Q 58 333.6 71.8 329.2 Q 85.2 337.6 100 331.4 Q 114.8 337.6 128.2 329.2 Q 142 333.6 153.4 324.6",
+    princess: "M 32.6 318.6 Q 44 331.4 58 325.4 Q 71 336.4 86 329 Q 100 338.6 114 329 Q 129 336.4 142 325.4 Q 156 331.4 167.4 318.6",
   };
   function drawDress(it, p) {
-    const f = p.fill(it), L = dark(it.color), a2 = it.color2 || light(it.color, 0.6);
+    const f = p.fill(it), a2 = it.color2 || light(it.color, 0.6);
     const pin = it.shape === "pinafore";
+    const seam = it.pattern === "denim" ? "#ffcf75" : lum(it.color) > 0.85 && !it.pattern ? "#d9c3dc" : "#ffffff";
     let o = "";
-    if (pin) o += sleeves("short", "#ffffff", "#cfc7cc") + sh(BODICE, "#ffffff", "#cfc7cc") + collar("round", "#ffffff", "#cfc7cc");
-    else if (it.sleeve !== "puff") o += sleeves(it.sleeve, f, L);
+    if (pin) o += sleeves(p, "short", "#ffffff", "#ffffff") + cloth(p, BODICE, "#ffffff", "#ffffff") + collar(p, "round", "#ffffff");
+    else if (it.sleeve !== "puff") o += sleeves(p, it.sleeve, f, it.color);
     if (it.shape === "tutu") {
-      o += sh(zigzag(196, 268, 38, 162, 7, 11), light(it.color, 0.35), L, `opacity=".92"`) + sh(zigzag(196, 256, 46, 154, 6, 9), f, L);
+      o += tulle(p, 196, [[272, 36, 8, 11, 0.62, light(it.color, 0.45)], [263, 42, 7, 10, 0.8, light(it.color, 0.22)], [252, 48, 6, 9, 0.96, f]], it.color);
     } else if (it.shape === "princess") {
-      o += sh(DSKIRT.princess, f, L) + sh("M 88 198 L 112 198 Q 124 262 132 336 Q 100 342 68 336 Q 76 262 88 198 Z", light(it.color, 0.5), L)
-        + bow(80, 300, a2, 0.7) + bow(120, 300, a2, 0.7);
+      const panel = "M 88 198 L 112 198 C 120 240 128 290 132.4 335 Q 116 341 100 339.4 Q 84 341 67.6 335 C 72 290 80 240 88 198 Z";
+      o += cloth(p, DSKIRT.princess, f, it.color, { gloss: true }) + skirtFolds(196, 336, 70)
+        + both(crease("M 70 244 Q 62 254 52 251 M 61 270 Q 50 282 40 279 M 55 296 Q 46 309 33.6 305", 0.26, 1.7) + glint("M 70 248 Q 62 257.6 52.6 255.4 M 60.6 275 Q 50 286.4 40 284", 0.4, 1.8))
+        + cloth(p, panel, light(it.color, 0.52), it.color, { gloss: true }) + skirtFolds(198, 338, 30)
+        + both(line("M 87.4 199 C 79.4 241 71.4 290 67 334", "#ffffff", 3.4, 0.9, ` stroke-dasharray="0 5.2"`) + bow(78.6, 262, a2, 0.55) + bow(73.4, 304, a2, 0.72))
+        + stitch(HEM_STITCH.princess, "#ffe9a8")
+        + twinkle(100, 232, 3.2, "#ffffff", 0.9) + twinkle(112, 276, 2.4) + twinkle(88, 312, 2.8) + twinkle(48, 292, 2.6, "#ffffff", 0.85) + twinkle(150, 262, 2.4, "#ffffff", 0.85) + twinkle(140, 316, 3);
     } else {
-      o += sh(DSKIRT[it.shape] || DSKIRT.aline, f, L);
+      const kind = DSKIRT[it.shape] ? it.shape : "aline";
+      o += cloth(p, DSKIRT[kind], f, it.color, { gloss: true }) + (kind === "long" ? skirtFolds(196, 337, 52) : skirtFolds(196, 289, 46)) + stitch(HEM_STITCH[kind], seam);
     }
     if (pin) {
-      o += `<path d="M 84 162 L 85 140 M 116 162 L 115 140" stroke="${L}" stroke-width="9" stroke-linecap="round"/><path d="M 84 162 L 85 140 M 116 162 L 115 140" stroke="${f}" stroke-width="6" stroke-linecap="round"/>`
-        + sh("M 80 160 L 120 160 L 124 200 L 76 200 Z", f, L) + `<circle cx="84" cy="164" r="2.6" fill="#ffd54f" stroke="#c99a00"/><circle cx="116" cy="164" r="2.6" fill="#ffd54f" stroke="#c99a00"/>`;
+      const bib = "M 80 159.6 Q 100 164 120 159.6 L 124.8 200 L 75.2 200 Z";
+      o += both(line("M 84.4 163 L 85.4 139.4", edge(it.color), 9) + line("M 84.4 163 L 85.4 139.4", f, 6.4) + stitch("M 82.8 161 L 83.8 140.4", seam, 0.8))
+        + cloth(p, bib, f, it.color) + stitch("M 82 163.4 Q 100 167.4 118 163.4 M 78.8 196 L 121.2 196", seam)
+        + cloth(p, "M 89 171.6 L 111 171.6 L 109.8 187.4 Q 100 192.6 90.2 187.4 Z", f, it.color) + stitch("M 91.4 174.4 L 108.6 174.4 L 107.6 185.8 Q 100 189.8 92.4 185.8 Z", seam)
+        + both(button(84.4, 164.6, 3.2, "#ffd54f"));
     } else {
-      o += sh(it.sleeve === "none" ? BODICE_NS : BODICE, f, L);
+      o += cloth(p, it.sleeve === "none" ? BODICE_NS : BODICE, f, it.color, { gloss: true })
+        + both(crease("M 85.6 167 Q 88.6 183 86.6 197.6", 0.2) + glint("M 80.6 152 C 78.8 167 80.4 182 79.2 196", 0.32, 2.6) + crease("M 75.6 154 Q 80 160 85 158.6", 0.18));
     }
-    if (it.sleeve === "puff") o += sleeves("puff", f, L);
-    if (it.collar) o += collar(it.collar, it.collar === "frill" && it.color2 ? it.color2 : "#ffffff", L, it.color2 || "#283593");
-    if (it.belt) o += `<path d="M 75 191 L 125 191 L 125 201 L 75 201 Z" fill="${a2}" stroke="${dark(a2)}" stroke-width="1.6"/>` + bow(100, 196, a2, 0.9);
-    if (it.shape === "princess") o += star(100, 168, 5, "#fff59d", "#e0b33a");
+    if (it.sleeve === "puff") o += sleeves(p, "puff", f, it.color);
+    if (it.sleeve === "none" && !pin) o += line("M 88.6 138.4 Q 100 151.8 111.4 138.4", light(it.color, 0.5), 2.4);
+    if (it.collar) o += collar(p, it.collar, it.collar === "frill" && it.color2 ? it.color2 : "#ffffff", it.color2 || "#283593");
+    if (it.belt) {
+      o += cloth(p, "M 74.8 190.4 Q 100 194.4 125.2 190.4 L 125.6 200.6 Q 100 205 74.4 200.6 Z", a2, a2, { gloss: true })
+        + glint("M 78 193.4 Q 100 197 122 193.4", 0.7, 1.4) + bow(100, 197, a2, 0.96);
+    }
+    if (it.shape === "princess") o += line("M 76 196.4 Q 100 205 124 196.4", p.gold(), 3.6) + gem(100, 169, 4.8, "#ffd54f") + both(`<circle cx="91.4" cy="166" r="1.5" fill="#ffffff" stroke="#d9b8dc" stroke-width=".7"/><circle cx="85" cy="160" r="1.2" fill="#ffffff" stroke="#d9b8dc" stroke-width=".7"/>`) + twinkle(106.4, 163, 2.6);
     if (it.motif) {
       if (pin) o += motif(it.motif, 100, 180, 0.8);
       else if (it.shape === "tutu") o += motif(it.motif, 100, 174, 0.95);
@@ -258,93 +414,160 @@
     return o;
   }
 
-  // ───────── 윗옷 ─────────
-  const TOP = "M 74 141 L 90 136 Q 100 146 110 136 L 126 141 L 130 153 L 128 226 Q 100 232 72 226 L 70 153 Z";
-  const PAD = "M 70 140 L 90 134 Q 100 143 110 134 L 130 140 L 136 154 L 134 232 Q 100 240 66 232 L 64 154 Z";
-  const PANEL_L = "M 74 141 L 90 136 L 97 160 L 97 229 Q 84 230 72 226 L 70 153 Z";
+  // ───────── 윗옷 (허리까지: 가장 낮은 곳이 TOP_HEM을 넘지 않게. 치마의 캐릭터 그림은 그 아래) ─────────
+  const TOP = "M 90 136 Q 100 146 110 136 C 117 137.6 123 139 126.4 142 L 130 154 C 126.8 170 126.4 190 128 211 Q 100 218 72 211 C 73.6 190 73.2 170 70 154 L 73.6 142 C 77 139 83 137.6 90 136 Z";
+  const PAD = "M 90 133 Q 100 143 110 133 C 119 135 128 137 132.4 141.4 L 137 155 C 134.6 172 134 192 134.4 210 Q 100 219.6 65.6 210 C 66 192 65.4 172 63 155 L 67.6 141.4 C 72 137 81 135 90 133 Z";
+  const PANEL = "M 90 136 L 97 160 L 97.2 214.2 Q 84 215 72 211 C 73.6 190 73.2 170 70 154 L 73.6 142 C 77 139 83 137.6 90 136 Z";
+  const HEM = "M 72.4 204 Q 100 211 127.6 204 L 128 211 Q 100 218 72 211 Z";
+  const topShade = () => both(crease("M 75.4 154 Q 80.6 160.6 86 158.6 M 77 187 Q 83.4 192.4 91 190.4 M 76.6 198 Q 80 200.6 85 200", 0.2)
+    + glint("M 79.8 152 C 78 167 79.2 182 78.6 197", 0.32, 2.6));
   function drawTop(it, p) {
-    const f = p.fill(it), L = dark(it.color), a2 = it.color2 || light(it.color, 0.55);
-    const rib = it.pattern ? "#ffffff" : dark(it.color, 0.12);
-    const hem = `<path d="M 72 218 Q 100 224 128 218 L 128 226 Q 100 232 72 226 Z" fill="${rib}" stroke="${L}" stroke-width="1.6"/>`;
-    const inner = sh(TOP, "#ffffff", "#cfc7cc");
+    const f = p.fill(it), L = edge(it.color), a2 = it.color2 || light(it.color, 0.55);
+    const rib = it.pattern ? "#ffffff" : lum(it.color) > 0.93 ? "#f4ecf6" : dark(it.color, 0.12);
+    const seam = it.pattern === "denim" ? "#ffcf75" : lum(it.color) > 0.85 && !it.pattern ? "#d9c3dc" : "#ffffff";
+    const body = (o) => cloth(p, TOP, f, it.color, o) + topShade();
+    const hem = () => cloth(p, HEM, rib, it.color, { rib: true });
+    const neck = (w = 3.4) => line("M 90.4 137 Q 100 147.8 109.6 137", rib, w) + line("M 90.4 137 Q 100 147.8 109.6 137", L, 0.8) + glint("M 92.6 141.4 Q 100 148.2 107.4 141.4", 0.55, 0.9);
+    const inner = () => cloth(p, TOP, "#ffffff", "#ffffff") + line("M 90.6 137.4 Q 100 147.6 109.4 137.4", "#ead9ee", 2.6);
     let o = "";
     switch (it.shape) {
-      case "tee": o += sleeves("short", f, L) + sh(TOP, f, L) + `<path d="M 91.5 139 Q 100 148.5 108.5 139" stroke="${L}" stroke-width="1.2" fill="none"/>`; break;
-      case "longtee": o += sleeves("long", f, L) + sh(TOP, f, L); break;
-      case "blouse": o += sh(TOP, f, L) + sleeves("puff", f, L) + collar("frill", "#ffffff", L) + [166, 184, 202].map((y) => `<circle cx="100" cy="${y}" r="2.2" fill="#fff" stroke="${L}" stroke-width="1"/>`).join(""); break;
+      case "tee":
+        o += sleeves(p, "short", f, it.color) + body() + neck() + stitch("M 73.4 207 Q 100 213.8 126.6 207", seam);
+        break;
+      case "longtee": o += sleeves(p, "long", f, it.color, { cuff: rib }) + body() + neck() + stitch("M 73.4 207 Q 100 213.8 126.6 207", seam); break;
+      case "blouse":
+        o += body({ gloss: true }) + path("M 96.4 146 L 103.6 146 L 103.8 214 L 96.2 214 Z", "#ffffff", ` opacity=".28"`) + line("M 96.4 146 L 96.2 213.8 M 103.6 146 L 103.8 213.8", L, 0.8, 0.7)
+          + crease("M 89.4 153 Q 88 160 89 168 M 110.6 153 Q 112 160 111 168 M 83 155 Q 82.4 160 83.4 166 M 117 155 Q 117.6 160 116.6 166", 0.2)
+          + sleeves(p, "puff", f, it.color) + collar(p, "frill", "#ffffff") + [163, 178, 193, 207].map((y) => button(100, y, 2.4)).join("")
+          + bow(100, 153.4, "#ffffff", 0.5);
+        break;
       case "hoodie":
-        o += sh("M 72 150 Q 64 116 100 114 Q 136 116 128 150 Q 100 140 72 150 Z", it.color2 || dark(it.color, 0.1), L)
-          + sleeves("long", f, L, { cuff: rib }) + sh(TOP, f, L) + hem
-          + sh("M 82 196 L 118 196 L 122 218 L 78 218 Z", dark(it.color, 0.06), L)
-          + `<path d="M 94 146 L 93 170 M 106 146 L 107 170" stroke="${a2}" stroke-width="2" stroke-linecap="round"/>`;
+        o += cloth(p, "M 72 150 C 65.4 124 80 112 100 112 C 120 112 134.6 124 128 150 Q 100 139 72 150 Z", it.color2 || dark(it.color, 0.1), it.color2 || it.color)
+          + sleeves(p, "long", f, it.color, { cuff: rib }) + body()
+          + line("M 87 138.4 Q 100 157.6 113 138.4", it.color2 || dark(it.color, 0.1), 4.4) + stitch("M 87 138.4 Q 100 157.6 113 138.4", "#ffffff", 0.75)
+          + cloth(p, "M 83 189 L 117 189 L 122.6 206 Q 100 211 77.4 206 Z", f, it.color) + stitch("M 84.4 191.6 L 115.6 191.6 L 119.6 203.8 Q 100 207.8 80.4 203.8 Z", seam)
+          + hem()
+          + both(line("M 94 148 Q 92.4 160 93 172", a2, 2.2) + `<rect x="91.4" y="170.6" width="3.2" height="6" rx="1.4" fill="${p.gold()}" stroke="#b98712" stroke-width=".6"/>` + button(94, 147.6, 1.8, "#e7e1ea"));
         break;
       case "cardigan":
-        o += inner + sleeves("long", f, L, { cuff: rib }) + sh(PANEL_L, f, L) + sh(mirror(PANEL_L), f, L)
-          + [168, 186, 204].map((y) => `<circle cx="93" cy="${y}" r="2.4" fill="#fff" stroke="${L}" stroke-width="1"/>`).join("");
+        o += inner() + sleeves(p, "long", f, it.color, { cuff: rib, knit: 0.55 }) + both(cloth(p, PANEL, f, it.color, { knit: 0.55 })
+          + line("M 90.8 138.4 L 97 160.8 L 97.2 213.4", rib, 4.2) + stitch("M 92.4 147 L 98.6 161.8 L 98.8 212", seam, 0.7)
+          + cloth(p, "M 72.2 204.6 Q 84 208.6 97.2 208 L 97.2 214.2 Q 84 215 72 211 Z", rib, it.color, { rib: true })
+          + crease("M 77 186 Q 83.4 191 91 189.6", 0.2) + glint("M 79.8 152 C 78 167 79.2 182 78.6 197", 0.3, 2.4))
+          + [169, 184, 199].map((y) => button(92.4, y, 2.7)).join("") + bow(100, 143.4, "#ffffff", 0.42);
         break;
-      case "jacket":
-        o += inner + sleeves("long", f, L) + sh(PANEL_L, f, L) + sh(mirror(PANEL_L), f, L)
-          + sh("M 90 136 L 97 160 L 84 152 L 79 140 Z", light(it.color, 0.25), L) + sh(mirror("M 90 136 L 97 160 L 84 152 L 79 140 Z"), light(it.color, 0.25), L)
-          + `<path d="M 78 178 L 92 178 M 108 178 L 122 178" stroke="${L}" stroke-width="1.6"/><circle cx="85" cy="183" r="1.8" fill="#ffd54f"/><circle cx="115" cy="183" r="1.8" fill="#ffd54f"/>`;
+      case "jacket": {
+        const lapel = "M 90 136 L 97.4 161 L 83.6 152.6 L 79 140 Z";
+        o += inner() + sleeves(p, "long", f, it.color, { cuff: light(it.color, 0.3) }) + both(cloth(p, PANEL, f, it.color)
+          + stitch("M 94.6 161 L 94.8 212 M 74.6 157 Q 84 163 94.4 161.4 M 73.4 207.4 Q 84 211.4 95 210.8", seam)
+          + cloth(p, "M 77.4 172 L 91.4 173.4 L 91 182.4 L 84.4 186 L 77.8 181.4 Z", f, it.color) + stitch("M 79 174.4 L 89.8 175.4 L 89.6 181 L 84.4 183.6 L 79.4 180", seam)
+          + cloth(p, lapel, light(it.color, 0.26), it.color) + stitch("M 89.6 140.4 L 94.8 156.8 L 84.8 150.8", seam)
+          + button(84.4, 176.8, 1.9, "#ffd54f") + button(94.2, 190, 2.1, "#ffd54f") + button(94.2, 204, 2.1, "#ffd54f"));
         break;
-      case "knit": o += sleeves("long", f, L, { cuff: rib }) + sh(TOP, f, L) + hem + `<path d="M 90 136 Q 100 146 110 136" stroke="${rib}" stroke-width="4" fill="none"/>`; break;
+      }
+      case "knit": {
+        let cable = "";
+        for (let y = 152; y < 198; y += 9) cable += `M 86 ${y} q 4.4 4.4 0 9 M 86 ${y} q -4.4 4.4 0 9 `;
+        o += sleeves(p, "long", f, it.color, { cuff: rib, knit: 0.7 }) + body({ knit: 0.7 }) + both(crease(cable, 0.26, 2.2) + glint(cable.replace(/M 86 /g, "M 87.4 "), 0.35, 1)) + hem() + neck(5);
+        break;
+      }
       case "padding":
-        o += sleeves("long", f, L, { w: 27 }) + sh(PAD, f, L)
-          + `<path d="M 100 142 L 100 236" stroke="${L}" stroke-width="2"/><path d="M 88 134 Q 100 146 112 134 L 114 128 Q 100 138 86 128 Z" fill="${dark(it.color, 0.08)}" stroke="${L}" stroke-width="1.6"/>`;
+        o += sleeves(p, "long", f, it.color, { wide: true, cuff: dark(it.color, 0.1), quilt: true }) + cloth(p, PAD, f, it.color, { gloss: true })
+          + [156, 173.6, 191.2].map((y) => crease(`M 64.8 ${y} Q 100 ${y + 7.6} 135.2 ${y}`, 0.36, 1.9) + glint(`M 69 ${y + 4.6} Q 100 ${y + 11.6} 131 ${y + 4.6}`, 0.48, 2.4) + glint(`M 72 ${y - 7.4} Q 84 ${y - 4.8} 92 ${y - 4.4}`, 0.36, 3)).join("")
+          + line("M 100 140 L 100 214.4", L, 2.6) + stitch("M 100 142 L 100 214", "#ffffff", 0.9)
+          + cloth(p, "M 88 133.6 Q 100 146 112 133.6 L 114.4 127 Q 100 138 85.6 127 Z", dark(it.color, 0.08), it.color)
+          + `<rect x="97.8" y="143" width="4.4" height="9" rx="1.8" fill="${p.gold()}" stroke="#b98712" stroke-width=".7"/>`
+          + both(stitch("M 72 196 L 84 199", "#ffffff", 0.8));
         break;
-      case "shirt":
-        o += sleeves("long", f, L) + sh(TOP, f, L)
-          + sh("M 90 136 L 100 148 L 92 154 L 82 140 Z", "#ffffff", L) + sh(mirror("M 90 136 L 100 148 L 92 154 L 82 140 Z"), "#ffffff", L)
-          + [162, 180, 198, 216].map((y) => `<circle cx="100" cy="${y}" r="2" fill="#fff" stroke="${L}" stroke-width="1"/>`).join("");
+      case "shirt": {
+        const flap = "M 90 136 L 100.2 148.4 L 91.8 155 L 82 139.8 Z";
+        o += sleeves(p, "long", f, it.color, { cuff: "#ffffff", cuffColor: "#ffffff" }) + body() + path("M 96.6 148 L 103.4 148 L 103.6 214 L 96.4 214 Z", "#ffffff", ` opacity=".5"`) + stitch("M 96.8 150 L 96.6 213 M 103.2 150 L 103.4 213", L, 0.7)
+          + cloth(p, "M 108.4 167 L 121.4 167 L 121 180.4 L 115 183.4 L 108.8 180.4 Z", f, it.color) + stitch("M 108.8 169.8 L 121.2 169.8", seam)
+          + both(cloth(p, flap, "#ffffff", "#ffffff") + stitch("M 89.8 139.6 L 97.4 148.4 L 91.8 152.4 L 84.6 141", "#d9c3dc"))
+          + [158, 172, 186, 200].map((y) => button(100, y, 2.2)).join("");
         break;
-      case "sweat": o += sleeves("long", f, L, { cuff: rib }) + sh(TOP, f, L) + hem; break;
+      }
+      case "sweat":
+        o += sleeves(p, "long", f, it.color, { cuff: rib }) + body() + hem() + neck(5)
+          + both(stitch("M 88.4 139 Q 80 148 75.8 160", seam, 0.8)) + stitch("M 92 143 Q 100 151.4 108 143", seam, 0.7);
+        break;
       case "jumper": // 정우 로봇 점퍼
-        o += sleeves("long", f, L, { cuff: a2, w: 23 }) + sh(PAD, f, L)
-          + `<path d="M 88 134 Q 100 146 112 134 L 114 127 Q 100 138 86 127 Z" fill="${a2}" stroke="${dark(a2)}" stroke-width="1.6"/>`
-          + `<path d="M 66 224 Q 100 232 134 224 L 134 232 Q 100 240 66 232 Z" fill="${a2}" stroke="${dark(a2)}" stroke-width="1.6"/>`;
+        o += sleeves(p, "long", f, it.color, { wide: true, cuff: a2, cuffColor: a2 }) + cloth(p, PAD, f, it.color, { gloss: true })
+          + both(crease("M 70 156 Q 78 163 86 160 M 70 190 Q 78 195 90 192", 0.22) + stitch("M 72 142 Q 76 154 66.4 164", "#ffffff", 0.8) + glint("M 74 160 C 72 176 73 188 72.4 198", 0.35, 2.8))
+          + cloth(p, "M 88 133.6 Q 100 146 112 133.6 L 114.4 126.4 Q 100 138 85.6 126.4 Z", a2, a2, { rib: true })
+          + cloth(p, "M 66 203.6 Q 100 213 134 203.6 L 134.4 210 Q 100 219.6 65.6 210 Z", a2, a2, { rib: true })
+          + line("M 100 140 L 100 158", L, 2) + stitch("M 100 141 L 100 158", "#ffffff", 0.9);
         break;
-      default: o += sleeves("short", f, L) + sh(TOP, f, L);
+      default: o += sleeves(p, "short", f, it.color) + body();
     }
-    if (it.motif) o += it.shape === "cardigan" ? motif(it.motif, 85, 206, 0.55) : motif(it.motif, 100, 184, it.shape === "jumper" ? 1.3 : 1.15);
+    if (it.motif) o += it.shape === "cardigan" ? motif(it.motif, 84.6, 196, 0.55) : motif(it.motif, 100, it.shape === "jumper" ? 180 : 181, it.shape === "jumper" ? 1.3 : 1.15);
     return o;
   }
 
   // ───────── 바지·치마 ─────────
   const BOT = {
-    skirt: "M 76 198 L 124 198 Q 134 230 143 260 Q 122 268 100 266 Q 78 268 57 260 Q 66 230 76 198 Z",
-    longskirt: "M 76 198 L 124 198 Q 140 262 150 322 Q 126 330 100 328 Q 74 330 50 322 Q 60 262 76 198 Z",
-    pants: "M 74 198 L 126 198 L 128 232 L 122 340 L 103 340 L 100 240 L 97 340 L 78 340 L 72 232 Z",
-    shorts: "M 74 198 L 126 198 L 129 232 L 130 258 L 103 260 L 100 240 L 97 260 L 70 258 L 71 232 Z",
-    leggings: "M 76 198 L 124 198 L 124 228 L 118 342 L 104 342 L 100 236 L 96 342 L 82 342 L 76 228 Z",
+    skirt: "M 77 198 L 123 198 C 131 219 138 241 143.4 261 Q 132.6 268.4 121.6 264.4 Q 111 270.4 100 266 Q 89 270.4 78.4 264.4 Q 67.4 268.4 56.6 261 C 62 241 69 219 77 198 Z",
+    longskirt: "M 77 198 L 123 198 C 134 238 144 284 150.4 322 Q 137.6 331 125 326.4 Q 112.6 333 100 328.4 Q 87.4 333 75 326.4 Q 62.4 331 49.6 322 C 56 284 66 238 77 198 Z",
+    pants: "M 74.8 198 L 125.2 198 C 128 209 128.8 220 128 232 L 122.6 340 L 103 340 L 101 247 Q 100 240 99 247 L 97 340 L 77.4 340 L 72 232 C 71.2 220 72 209 74.8 198 Z",
+    shorts: "M 74.8 198 L 125.2 198 C 128 209 129.4 220 129.4 232 L 131 257 Q 117 261.4 102.8 259.4 L 100.6 241 Q 100 238.4 99.4 241 L 97.2 259.4 Q 83 261.4 69 257 L 70.6 232 C 70.6 220 72 209 74.8 198 Z",
+    leggings: "M 76.4 198 L 123.6 198 C 125 208 125 218 123.8 230 C 121.8 262 119.4 300 117.8 342 L 104.4 342 C 103 308 101.6 272 100.6 242 Q 100 238 99.4 242 C 98.4 272 97 308 95.6 342 L 82.2 342 C 80.6 300 78.2 262 76.2 230 C 75 218 75 208 76.4 198 Z",
   };
   function drawBottom(it, p) {
-    const f = p.fill(it), L = dark(it.color);
-    const band = `<path d="M 75 198 L 125 198 L 125.5 207 L 74.5 207 Z" fill="${it.pattern ? "#ffffff" : dark(it.color, 0.1)}" stroke="${L}" stroke-width="1.6"/>`;
+    const f = p.fill(it), L = edge(it.color);
+    const bandColor = it.pattern ? "#ffffff" : lum(it.color) > 0.93 ? "#f4ecf6" : dark(it.color, 0.1);
+    const seam = it.pattern === "denim" ? "#ffcf75" : lum(it.color) > 0.85 && !it.pattern ? "#d9c3dc" : "#ffffff";
+    const band = () => cloth(p, "M 76 198 L 124 198 L 125.2 206.8 Q 100 209.4 74.8 206.8 Z", bandColor, it.color) + stitch("M 76.4 201 L 123.6 201 M 76 204.4 Q 100 206.6 124 204.4", seam, 0.75);
+    // 바지 공통: 가랑이·무릎 주름, 다리의 윤기
+    const legShade = () => crease("M 100 207 L 100 240", 0.32, 1.2) + both(crease("M 78 211 Q 88 218 97 232 M 79.8 283 Q 87 288.4 95.4 285 M 80.6 292 Q 85 294.4 90 293", 0.2) + glint("M 84.6 222 C 84.6 254 86 292 86.6 322", 0.16, 3));
     let o = "";
     switch (it.shape) {
       case "pleats":
-        o += sh(BOT.skirt, f, L) + [84, 92, 100, 108, 116].map((x) => `<path d="M ${x} 207 L ${f1(100 + (x - 100) * 1.75)} ${x === 100 ? 266 : 264}" stroke="${L}" stroke-width="1.2" opacity=".6"/>`).join("") + band;
+        o += cloth(p, BOT.skirt, f, it.color)
+          + [76, 88, 100, 112].map((x) => wedge(`M ${x + 1} 207 L ${f1(100 + (x - 100) * 1.76)} 264.6 L ${f1(100 + (x - 94) * 1.76)} 266 L ${x + 5.6} 207 Z`, 0.16)).join("")
+          + [76, 88, 100, 112, 124].map((x) => line(`M ${x} 207 L ${f1(100 + (x - 100) * 1.74)} ${x === 100 ? 265.6 : 263}`, L, 1, 0.65) + glint(`M ${x - 2.6} 209 L ${f1(100 + (x - 104.6) * 1.74)} 261`, 0.34, 2.2)).join("")
+          + stitch("M 59 257 Q 68 263 78.4 259.6 Q 89 265.4 100 261.4 Q 111 265.4 121.6 259.6 Q 132 263 141 257", seam) + band() + bow(116, 207, light(it.color, it.pattern ? 0 : 0.45), 0.55);
         break;
-      case "tutu": o += sh(zigzag(198, 262, 50, 150, 6, 10), light(it.color, 0.35), L, `opacity=".92"`) + sh(zigzag(198, 252, 56, 144, 5, 9), f, L) + band; break;
-      case "skirt": case "longskirt": o += sh(BOT[it.shape], f, L) + band; break;
-      case "shorts": o += sh(BOT.shorts, f, L) + band + `<path d="M 100 207 L 100 238" stroke="${L}" stroke-width="1.2"/>`; break;
-      case "leggings": o += sh(BOT.leggings, f, L) + band; break;
+      case "tutu":
+        o += tulle(p, 198, [[263, 50, 6, 10, 0.62, light(it.color, 0.45)], [255, 54, 6, 9, 0.82, light(it.color, 0.22)], [247, 58, 5, 9, 0.97, f]], it.color) + band() + bow(100, 206.6, light(it.color, 0.3), 0.7);
+        break;
+      case "skirt":
+        o += cloth(p, BOT.skirt, f, it.color, { gloss: true }) + skirtFolds(205, 266, 36) + stitch("M 59 257 Q 68 263 78.4 259.6 Q 89 265.4 100 261.4 Q 111 265.4 121.6 259.6 Q 132 263 141 257", seam) + band() + button(100, 202.6, 2.4);
+        break;
+      case "longskirt":
+        o += cloth(p, BOT.longskirt, f, it.color, { gloss: true }) + skirtFolds(205, 328, 44)
+          + line("M 54.6 298 Q 66 305.4 77 301.6 Q 88.6 308 100 303.6 Q 111.4 308 123 301.6 Q 134 305.4 145.4 298", edge(it.color), 1.1, 0.8) + glint("M 55 301.4 Q 66 308.8 77 305 Q 88.6 311.4 100 307 Q 111.4 311.4 123 305 Q 134 308.8 145 301.4", 0.7, 1.8)
+          + stitch("M 52 317 Q 63 325 75 321.4 Q 87.4 328 100 323.4 Q 112.6 328 125 321.4 Q 137 325 148 317", seam) + band() + button(100, 202.6, 2.4);
+        break;
+      case "shorts":
+        o += cloth(p, BOT.shorts, f, it.color) + crease("M 100 207 L 100 239", 0.34, 1.2)
+          + both(crease("M 78 213 Q 88 220 97 233", 0.2) + glint("M 82.6 220 L 81.6 249", 0.3, 3) + cloth(p, "M 69.4 250.4 Q 83 254.8 98 252.6 L 97.2 259.4 Q 83 261.4 69 257 Z", f, it.color) + stitch("M 70.4 253.6 Q 83 257.4 97.2 255.4", seam) + stitch("M 77 209 Q 80.4 218.4 90.4 218", seam))
+          + band() + button(100, 202.6, 2.4, "#ffd54f");
+        break;
+      case "leggings":
+        o += cloth(p, BOT.leggings, f, it.color, { gloss: true }) + legShade() + both(glint("M 81.4 216 C 82 254 85 300 85.6 336", 0.34, 1.6) + line("M 82.4 336.4 L 95.6 336.4", L, 1)) + band();
+        break;
       case "jeans":
-        o += sh(BOT.pants, f, L) + band
-          + `<path d="M 78 330 L 97 330 L 97 340 L 78 340 Z M 103 330 L 122 330 L 122 340 L 103 340 Z" fill="${light(it.color, 0.3)}" stroke="${L}" stroke-width="1.4"/>`
-          + `<path d="M 79 212 Q 88 222 92 212 M 121 212 Q 112 222 108 212 M 100 207 L 100 238" stroke="#ffd180" stroke-width="1.3" stroke-dasharray="3 2" fill="none"/>`;
+        o += cloth(p, BOT.pants, f, it.color) + legShade()
+          + both(`<ellipse cx="87.4" cy="262" rx="6" ry="26" fill="#ffffff" opacity=".14"/>` + stitch("M 77.4 209.6 Q 83 222.4 94.6 209.6 M 78.4 212.4 Q 83.4 224.4 93.6 212.4 M 74.4 232 L 79.2 328 M 96.6 247 L 95 328", "#ffcf75")
+            + cloth(p, "M 77 329.6 L 97.4 329.6 L 97 340.4 L 77.4 340.4 Z", light(it.color, 0.3), it.color) + stitch("M 78.4 332.4 L 96 332.4 M 78.6 337.6 L 96 337.6", "#ffcf75") + button(77.8, 210.4, 1.5, "#ffd54f") + button(94.4, 210.4, 1.5, "#ffd54f"))
+          + stitch("M 103 208 L 103 224 Q 102.6 230 99.4 232.4", "#ffcf75") + band() + button(100, 202.6, 2.6, "#ffd54f");
         break;
       case "jogger":
-        o += sh(BOT.pants, f, L) + band
-          + `<path d="M 78 330 L 97 330 L 97 340 L 78 340 Z M 103 330 L 122 330 L 122 340 L 103 340 Z" fill="${dark(it.color, 0.12)}" stroke="${L}" stroke-width="1.4"/>`
-          + `<path d="M 73 214 L 79 328 M 127 214 L 121 328" stroke="#fff" stroke-width="2.4"/>`;
+        o += cloth(p, BOT.pants, f, it.color) + legShade()
+          + both(line("M 73.6 214 L 79.4 328", "#ffffff", 3) + line("M 76.8 214 L 82.4 328", "#ffffff", 0.9, 0.85)
+            + cloth(p, "M 77 328.4 L 97.4 328.4 L 96.8 340.6 L 77.6 340.6 Z", dark(it.color, 0.1), it.color, { rib: true }))
+          + band() + line("M 98 206 Q 95.4 214 94 221 M 102 206 Q 104.6 214 106 221", "#ffffff", 1.6) + bow(100, 206, "#ffffff", 0.46);
         break;
-      default: o += sh(BOT.pants, f, L) + band + `<path d="M 100 207 L 100 238" stroke="${L}" stroke-width="1.2"/>`;
+      default:
+        o += cloth(p, BOT.pants, f, it.color) + legShade()
+          + both(stitch("M 77.4 209.6 Q 82 221 93 211 M 74.6 234 L 79.6 332", seam, 0.7) + line("M 77.4 333.4 L 97 333.4", L, 1)) + band() + button(100, 202.6, 2.4);
     }
     if (it.motif) {
-      if (it.shape === "pants" || it.shape === "jeans" || it.shape === "jogger") o += motif(it.motif, 87, 262, 0.62);
-      else if (it.shape === "tutu") o += motif(it.motif, 100, 232, 0.85);
-      else o += motif(it.motif, 100, 240, 0.95);
+      // 윗옷(TOP_HEM)에 가려지지 않는 높이에 그려요
+      if (it.shape === "pants" || it.shape === "jeans" || it.shape === "jogger" || it.shape === "leggings") o += motif(it.motif, 87.4, 266, 0.62);
+      else if (it.shape === "shorts") o += motif(it.motif, 87, 242, 0.5);
+      else if (it.shape === "tutu") o += motif(it.motif, 100, 242, 0.85);
+      else o += motif(it.motif, 100, 244, 0.95);
     }
     return o;
   }
@@ -352,49 +575,67 @@
   // ───────── 신발 ─────────
   const FEET = [89.5, 110.5];
   const shoe = (cx, top, bottom = 362, half = 12.5) => `M ${f1(cx - half + 2.5)} ${top} Q ${f1(cx - half - 0.5)} ${top + 6} ${f1(cx - half)} ${bottom - 6} Q ${f1(cx - half + 0.5)} ${bottom} ${f1(cx - 5)} ${bottom} L ${f1(cx + 5)} ${bottom} Q ${f1(cx + half - 0.5)} ${bottom} ${f1(cx + half)} ${bottom - 6} Q ${f1(cx + half + 0.5)} ${top + 6} ${f1(cx + half - 2.5)} ${top} Q ${cx} ${top - 3} ${f1(cx - half + 2.5)} ${top} Z`;
+  const sole = (cx, color, top = 355.4) => path(`M ${f1(cx - 12.6)} ${top} Q ${cx} ${top + 2.4} ${f1(cx + 12.6)} ${top} L ${f1(cx + 12.3)} 357.4 Q ${f1(cx + 12)} 362.6 ${f1(cx + 5)} 362.6 L ${f1(cx - 5)} 362.6 Q ${f1(cx - 12)} 362.6 ${f1(cx - 12.3)} 357.4 Z`, color, ` stroke="${edge(color)}" stroke-width="1.3" stroke-linejoin="round"`);
+  const shine = (cx, y, op = 0.75) => `<ellipse cx="${f1(cx - 5.4)}" cy="${y}" rx="3.6" ry="1.9" transform="rotate(-24 ${f1(cx - 5.4)} ${y})" fill="#ffffff" opacity="${op}"/><circle cx="${f1(cx - 1)}" cy="${y - 2.2}" r=".9" fill="#ffffff" opacity="${op}"/>`;
   function drawShoes(it, p) {
-    const c = it.color, L = dark(c), f = p.fill(it), c2 = it.color2 || light(c, 0.6);
+    const c = it.color, L = edge(c), f = p.fill(it), c2 = it.color2 || light(c, 0.6);
+    const seam = lum(c) > 0.85 ? "#cdb3d1" : "#ffffff";
     const toe = (cx) => {
       if (!it.motif || it.motif === "frog") return "";
-      if (it.motif === "bow") return bow(cx, 345, "#ff6b9a", 0.5);
+      if (it.motif === "bow") return bow(cx, 345, "#ff6b9a", 0.52);
       return motif(it.motif, cx, 351, 0.3);
     };
     return FEET.map((cx) => {
       let o = "";
-      const shaft = (top) => sh(`M ${f1(cx - 10)} ${top} L ${f1(cx + 10)} ${top} L ${f1(cx + 11)} 350 L ${f1(cx - 11)} 350 Z`, f, L);
+      const body = (top, opt) => cloth(p, shoe(cx, top), f, c, opt);
+      const shaft = (top, opt) => cloth(p, `M ${f1(cx - 10)} ${top} L ${f1(cx + 10)} ${top} L ${f1(cx + 11.2)} 350 L ${f1(cx - 11.2)} 350 Z`, f, c, opt);
       switch (it.shape) {
         case "sneaker": {
-          const lace = c === "#ffffff" ? "#9ec9f0" : "#ffffff";
-          o += sh(shoe(cx, 336), f, L)
-            + `<path d="M ${f1(cx - 12.6)} 354 L ${f1(cx + 12.6)} 354 L ${f1(cx + 12.3)} 357 Q ${f1(cx + 12)} 362 ${f1(cx + 5)} 362 L ${f1(cx - 5)} 362 Q ${f1(cx - 12)} 362 ${f1(cx - 12.3)} 357 Z" fill="#fff" stroke="${L}" stroke-width="1.6"/>`
-            + `<path d="M ${f1(cx - 5)} 341 L ${f1(cx + 5)} 343 M ${f1(cx - 5)} 345.5 L ${f1(cx + 5)} 347.5" stroke="${lace}" stroke-width="1.8" stroke-linecap="round"/>`;
+          const lace = lum(c) > 0.9 ? "#8fc0ee" : "#ffffff";
+          o += body(336) + sole(cx, "#ffffff", 353.6) + line(`M ${f1(cx - 12)} 358.4 Q ${cx} 360.4 ${f1(cx + 12)} 358.4`, lum(c) > 0.9 ? "#f3a9c4" : c, 1.2)
+            + stitch(`M ${f1(cx - 10)} 350.6 Q ${cx} 346 ${f1(cx + 10)} 350.6 M ${f1(cx - 8)} 338.6 Q ${f1(cx - 10)} 344 ${f1(cx - 10.4)} 349`, seam)
+            + line(`M ${f1(cx - 5)} 340 L ${f1(cx + 4.6)} 344 M ${f1(cx + 5)} 340 L ${f1(cx - 4.6)} 344 M ${f1(cx - 4.4)} 345.4 L ${f1(cx + 4.4)} 346.6`, lace, 1.5)
+            + bow(cx, 338.4, lace, 0.3) + shine(cx, 349, 0.55);
           break;
         }
-        case "maryjane": case "glass":
-          o += sh(shoe(cx, 346), f, L)
-            + `<path d="M ${f1(cx - 10)} 346 Q ${cx} 339 ${f1(cx + 10)} 346" stroke="${L}" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M ${f1(cx - 10)} 346 Q ${cx} 339 ${f1(cx + 10)} 346" stroke="${c}" stroke-width="2" fill="none" stroke-linecap="round"/>`
-            + `<ellipse cx="${f1(cx - 5)}" cy="355" rx="3.2" ry="1.6" fill="#fff" opacity=".65"/>`;
-          if (it.shape === "glass") o += star(cx, 352, 3.6, "#ffffff", "#9fc9ee") + star(cx + 11, 342, 2.4, "#fff59d");
+        case "maryjane": case "glass": {
+          const glass = it.shape === "glass";
+          o += body(346, { gloss: true }) + sole(cx, glass ? "#c9e4fb" : dark(c, 0.24), 357.6)
+            + path(`M ${f1(cx - 9.6)} 346.4 Q ${cx} 343.2 ${f1(cx + 9.6)} 346.4 Q ${cx} 351.4 ${f1(cx - 9.6)} 346.4 Z`, dark(c, 0.3), ` opacity="${glass ? 0.3 : 0.55}"`)
+            + line(`M ${f1(cx - 10.4)} 346.4 Q ${cx} 338.6 ${f1(cx + 10.4)} 346.4`, L, 4.4) + line(`M ${f1(cx - 10.4)} 346.4 Q ${cx} 338.6 ${f1(cx + 10.4)} 346.4`, c, 2.4) + button(f1(cx + 8.4), 345, 1.7, "#ffd54f")
+            + shine(cx, 353, 0.85) + glint(`M ${f1(cx + 9.6)} 351 Q ${f1(cx + 9.4)} 355 ${f1(cx + 6.4)} 356`, 0.65, 1.3);
+          if (glass) o += line(`M ${f1(cx - 9)} 349 L ${f1(cx - 2)} 357 L ${f1(cx + 6)} 348 L ${f1(cx + 10.6)} 355 M ${f1(cx - 2)} 357 L ${f1(cx - 1)} 361`, "#ffffff", 0.9, 0.85) + star(cx, 351.6, 3.8, "#ffffff", "#8fbbe8") + twinkle(f1(cx + 11), 342, 4.2, "#fff59d") + twinkle(f1(cx - 11), 358, 2.6);
           break;
-        case "boots": o += shaft(296) + sh(shoe(cx, 342), f, L) + `<path d="M ${f1(cx - 10)} 296 L ${f1(cx + 10)} 296 L ${f1(cx + 10.2)} 304 L ${f1(cx - 10.2)} 304 Z" fill="${dark(c, 0.15)}" stroke="${L}" stroke-width="1.4"/>`; break;
+        }
+        case "boots":
+          o += shaft(296) + body(342) + sole(cx, dark(c, 0.34), 357)
+            + cloth(p, `M ${f1(cx - 10.4)} 295.4 L ${f1(cx + 10.4)} 295.4 L ${f1(cx + 10.6)} 304.4 L ${f1(cx - 10.6)} 304.4 Z`, dark(c, 0.12), c)
+            + cloth(p, `M ${f1(cx - 11)} 333 L ${f1(cx + 11)} 333 L ${f1(cx + 11.2)} 339 L ${f1(cx - 11.2)} 339 Z`, dark(c, 0.2), c) + `<rect x="${f1(cx + 2)}" y="332" width="6" height="8" rx="1.4" fill="none" stroke="#ffd54f" stroke-width="1.6"/>`
+            + stitch(`M ${f1(cx - 7.4)} 306 L ${f1(cx - 8.4)} 331 M ${f1(cx - 8)} 342 Q ${cx} 348 ${f1(cx + 8)} 342`, "#ffe3c2") + glint(`M ${f1(cx - 4)} 308 L ${f1(cx - 4.6)} 330`, 0.35, 2.6) + shine(cx, 351, 0.55);
+          break;
         case "rainboots":
-          o += shaft(300) + sh(shoe(cx, 342), f, L) + `<path d="M ${f1(cx - 5)} 306 L ${f1(cx - 5)} 340" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".6"/>`;
-          if (it.motif === "frog") o += [-5, 5].map((dx) => `<circle cx="${f1(cx + dx)}" cy="349" r="3.6" fill="#fff" stroke="${L}" stroke-width="1.2"/><circle cx="${f1(cx + dx)}" cy="349.5" r="1.6" fill="#222"/>`).join("") + `<path d="M ${f1(cx - 4)} 356 Q ${cx} 359 ${f1(cx + 4)} 356" stroke="#2e7d32" stroke-width="1.4" fill="none"/>`;
+          o += shaft(300, { gloss: true }) + body(342, { gloss: true }) + sole(cx, dark(c, 0.2), 357)
+            + line(`M ${f1(cx - 10)} 300.6 Q ${cx} 303.6 ${f1(cx + 10)} 300.6`, dark(c, 0.16), 3.2) + glint(`M ${f1(cx - 5.4)} 307 L ${f1(cx - 6)} 336`, 0.75, 2.8) + glint(`M ${f1(cx - 1.6)} 309 L ${f1(cx - 1.8)} 318`, 0.6, 1.2) + shine(cx, 350, 0.8);
+          if (it.motif === "frog") o += [-5.4, 5.4].map((dx) => `<circle cx="${f1(cx + dx)}" cy="346" r="4.2" fill="#8fd694" stroke="${L}" stroke-width="1"/><circle cx="${f1(cx + dx)}" cy="346" r="2.9" fill="#fff"/><circle cx="${f1(cx + dx)}" cy="346.4" r="1.8" fill="#1d1b20"/><circle cx="${f1(cx + dx + 0.6)}" cy="345.6" r=".6" fill="#fff"/>`).join("")
+            + line(`M ${f1(cx - 4.4)} 354 Q ${cx} 358 ${f1(cx + 4.4)} 354`, "#245f2a", 1.4) + `<ellipse cx="${f1(cx - 7.4)}" cy="353.4" rx="2" ry="1.3" fill="#ff8a9a" opacity=".75"/><ellipse cx="${f1(cx + 7.4)}" cy="353.4" rx="2" ry="1.3" fill="#ff8a9a" opacity=".75"/>`;
           break;
         case "furboots":
-          o += shaft(314) + sh(shoe(cx, 342), f, L)
-            + [-8, -3, 2, 7].map((dx, k) => `<circle cx="${f1(cx + dx + 0.5)}" cy="${314 + (k % 2)}" r="5" fill="${c2}" stroke="${dark(c2, 0.2)}" stroke-width="1.2"/>`).join("");
+          o += shaft(314) + body(342) + sole(cx, dark(c, 0.3), 357) + stitch(`M ${cx} 322 L ${cx} 342 M ${f1(cx - 8)} 342 Q ${cx} 347 ${f1(cx + 8)} 342`, "#fff2e0")
+            + [-9, -4.4, 0.2, 4.8, 9.2].map((dx, k) => `<circle cx="${f1(cx + dx)}" cy="${315 + (k % 2) * 1.6}" r="5" fill="${c2}" stroke="${dark(c2, 0.26)}" stroke-width="1.1"/>`).join("")
+            + [-6.8, -2.2, 2.4, 7].map((dx) => `<circle cx="${f1(cx + dx)}" cy="313.6" r="3.2" fill="#ffffff"/>`).join("")
+            + line(`M ${f1(cx - 3)} 320 L ${f1(cx - 5)} 328 M ${f1(cx - 3)} 320 L ${f1(cx - 0.6)} 328`, "#e9d9c4", 1.1) + `<circle cx="${f1(cx - 5.2)}" cy="329.4" r="3" fill="${c2}" stroke="${dark(c2, 0.18)}" stroke-width=".9"/><circle cx="${f1(cx - 0.4)}" cy="329.4" r="3" fill="${c2}" stroke="${dark(c2, 0.18)}" stroke-width=".9"/>` + shine(cx, 351, 0.4);
           break;
         case "sandals":
-          o += `<path d="M ${f1(cx - 12)} 357 L ${f1(cx + 12)} 357 Q ${f1(cx + 12)} 362 ${f1(cx + 6)} 362 L ${f1(cx - 6)} 362 Q ${f1(cx - 12)} 362 ${f1(cx - 12)} 357 Z" fill="${dark(c, 0.15)}" stroke="${L}" stroke-width="1.6"/>`
-            + `<path d="M ${f1(cx - 9)} 346 L ${f1(cx + 9)} 346 M ${f1(cx - 10)} 352 L ${f1(cx + 10)} 352 M ${f1(cx - 7)} 338 L ${f1(cx + 7)} 338" stroke="${c}" stroke-width="3.4" stroke-linecap="round"/>`
-            + flower(cx, 346, "#fff59d", 0.7, "#ff8fab");
+          o += sole(cx, "#d7a66f", 356) + stitch(`M ${f1(cx - 10)} 359.6 L ${f1(cx + 10)} 359.6`, "#fff0d8")
+            + [[338, 7.6], [346, 9.6], [353, 10.6]].map(([y, w]) => line(`M ${f1(cx - w)} ${y} Q ${cx} ${y + 2.4} ${f1(cx + w)} ${y}`, L, 5) + line(`M ${f1(cx - w)} ${y} Q ${cx} ${y + 2.4} ${f1(cx + w)} ${y}`, c, 3.2) + glint(`M ${f1(cx - w + 2)} ${y - 0.4} Q ${f1(cx - 3)} ${y + 0.8} ${cx} ${y + 0.8}`, 0.65, 0.9)).join("")
+            + line(`M ${cx} 340 L ${cx} 354`, c, 2.4) + flower(cx, 347.4, "#fff59d", 0.84, "#ff8fab") + twinkle(f1(cx + 9), 341, 2.6);
           break;
         case "ballet":
-          o += `<path d="M ${f1(cx - 6)} 348 L ${f1(cx + 6)} 330 M ${f1(cx + 6)} 348 L ${f1(cx - 6)} 330 M ${f1(cx - 6)} 330 L ${f1(cx + 5)} 314 M ${f1(cx + 6)} 330 L ${f1(cx - 5)} 314" stroke="${dark(c, 0.15)}" stroke-width="2.2" stroke-linecap="round"/>`
-            + sh(shoe(cx, 349), f, L) + bow(cx, 348, dark(c, 0.1), 0.38);
+          o += line(`M ${f1(cx - 6.4)} 349 L ${f1(cx + 6.4)} 331 M ${f1(cx + 6.4)} 349 L ${f1(cx - 6.4)} 331 M ${f1(cx - 6.4)} 331 L ${f1(cx + 5.4)} 315 M ${f1(cx + 6.4)} 331 L ${f1(cx - 5.4)} 315 M ${f1(cx - 6)} 315 L ${f1(cx + 6)} 315`, dark(c, 0.16), 2.8)
+            + glint(`M ${f1(cx - 5.6)} 347.6 L ${f1(cx + 5.4)} 332 M ${f1(cx - 5.6)} 329.6 L ${f1(cx + 4.4)} 316.4`, 0.6, 0.8)
+            + body(349, { gloss: true }) + stitch(`M ${f1(cx - 9.4)} 352 Q ${cx} 356.4 ${f1(cx + 9.4)} 352`, "#ffffff") + shine(cx, 357, 0.8) + bow(cx, 348, dark(c, 0.1), 0.4) + bow(f1(cx + 6), 315, dark(c, 0.1), 0.28);
           break;
-        default: o += sh(shoe(cx, 340), f, L);
+        default: o += body(340);
       }
       return o + toe(cx);
     }).join("");
@@ -405,168 +646,257 @@
   // 캐릭터 머리띠 위 그림의 높이 (세로로 긴 그림은 조금 위로 올려서 앞머리를 덜 가리게)
   const CHARBAND_Y = { melody: 16, kuromi: 18, hachu: 24, chiikawa: 25 };
   function drawHat(it, p) {
-    const c = it.color, L = dark(c), c2 = it.color2 || light(c, 0.55), f = p.fill(it);
-    // 머리띠 (line: 테두리 색. 까만 머리띠는 분홍 테두리라야 까만 머리 위에서 보여요)
-    const band = (col, line = dark(col)) => `<path d="M 56 68 Q 58 30 100 28 Q 142 30 144 68" stroke="${line}" stroke-width="8" fill="none" stroke-linecap="round"/><path d="M 56 68 Q 58 30 100 28 Q 142 30 144 68" stroke="${col}" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+    const c = it.color, L = edge(c), c2 = it.color2 || light(c, 0.55), f = p.fill(it);
+    // 새틴 머리띠 (rim: 테두리 색. 까만 머리띠는 분홍 테두리라야 까만 머리 위에서 보여요)
+    const band = (col, rim = edge(col)) => line("M 56 68 Q 58 30 100 28 Q 142 30 144 68", rim, 8.4) + line("M 56 68 Q 58 30 100 28 Q 142 30 144 68", col, 5.4)
+      + glint("M 59 60 Q 63 36 91 30.6", 0.75, 1.5) + glint("M 120 31.6 Q 131 35 136 43", 0.45, 1.2);
     switch (it.shape) {
-      case "straw":
-        return `<ellipse cx="100" cy="58" rx="76" ry="15" fill="${c}" stroke="${L}" stroke-width="2"/><path d="M 34 62 Q 100 74 166 62" stroke="${L}" stroke-width="1" opacity=".5" fill="none"/>`
-          + sh("M 62 58 Q 60 18 100 16 Q 140 18 138 58 Z", c, L) + sh("M 62 46 Q 100 52 138 46 L 138.5 56 Q 100 62 61.5 56 Z", c2, dark(c2)) + bow(130, 51, c2, 0.8);
+      case "straw": {
+        const brim = "M 24 58 C 24 49.6 58 43 100 43 C 142 43 176 49.6 176 58 C 176 66.4 142 73.4 100 73.4 C 58 73.4 24 66.4 24 58 Z";
+        return `<ellipse cx="100" cy="72" rx="48" ry="7" fill="${SHADE}" opacity=".14"/>` + cloth(p, brim, c, c, { weave: true })
+          + line("M 33 58.6 C 36 51.6 66 47 100 47 C 134 47 164 51.6 167 58.6 C 164 65 134 69.4 100 69.4 C 66 69.4 36 65 33 58.6", L, 0.9, 0.5) + stitch("M 28 59 C 30 66 62 71 100 71 C 138 71 170 66 172 59", "#fff4cc")
+          + cloth(p, "M 62 58 C 60 29 74 16 100 16 C 126 16 140 29 138 58 Q 100 66 62 58 Z", c, c, { weave: true }) + glint("M 72 40 C 76 28 84 22.6 96 21", 0.55, 3)
+          + cloth(p, "M 62 46 Q 100 53 138 46 L 138.4 56.4 Q 100 64.4 61.6 56.4 Z", c2, c2, { gloss: true }) + bow(130, 52, c2, 0.9) + flower(72, 52, "#ffffff", 1.25) + flower(81, 55, "#ffd1e0", 0.9) + leaf(66, 55, 150, 0.9);
+      }
       case "cap":
-        return sh("M 54 70 Q 54 20 100 20 Q 146 20 146 70 Q 100 60 54 70 Z", f, L)
-          + `<path d="M 100 22 L 100 62 M 76 26 Q 70 46 72 66 M 124 26 Q 130 46 128 66" stroke="${L}" stroke-width="1.2" fill="none"/><circle cx="100" cy="21" r="3.5" fill="${c}" stroke="${L}" stroke-width="1.5"/>`
-          + heart(100, 44, 6, "#ffffff") + sh("M 52 70 Q 100 58 148 70 Q 154 82 142 84 Q 100 72 58 84 Q 46 82 52 70 Z", dark(c, 0.12), L);
-      case "beanie":
-        return `<circle cx="100" cy="16" r="13" fill="${c2}" stroke="${dark(c2, 0.25)}" stroke-width="2"/>` + sh("M 52 76 Q 50 20 100 18 Q 150 20 148 76 Z", f, L)
-          + `<path d="M 76 26 Q 72 44 72 62 M 100 20 L 100 58 M 124 26 Q 128 44 128 62" stroke="${L}" stroke-width="1.2" fill="none" opacity=".6"/>`
-          + sh("M 49 62 Q 100 52 151 62 L 151 80 Q 100 70 49 80 Z", dark(c, 0.1), L);
-      case "crown":
-        return sh("M 70 48 L 68 22 L 82 34 L 92 12 L 100 30 L 108 12 L 118 34 L 132 22 L 130 48 Q 100 42 70 48 Z", c, L)
-          + [[68, 22], [92, 12], [108, 12], [132, 22]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="${c}" stroke="${L}" stroke-width="1.4"/>`).join("")
-          + `<circle cx="100" cy="38" r="4.2" fill="#ff5fa8" stroke="#c2185b" stroke-width="1.2"/><circle cx="84" cy="41" r="3" fill="#4fc3f7" stroke="#0288d1" stroke-width="1"/><circle cx="116" cy="41" r="3" fill="#81c784" stroke="#388e3c" stroke-width="1"/>`;
+        return cloth(p, "M 54 70 C 54 36 72 20 100 20 C 128 20 146 36 146 70 Q 100 60 54 70 Z", f, c)
+          + line("M 100 22 L 100 63 M 77 26.6 Q 69.6 46 71.6 66 M 123 26.6 Q 130.4 46 128.4 66", L, 1, 0.7) + stitch("M 102.6 23 L 102.6 62 M 79.6 27 Q 72.6 46 74.4 65.6 M 125.8 28 Q 133 46 131 66.4", "#ffffff", 0.75)
+          + glint("M 66 50 C 69 36 78 28 90 25", 0.5, 4) + button(100, 21, 3.8, c)
+          + heart(100, 44.6, 7, "#ffffff", "#e7c3d4") + heart(100, 44.6, 4.2, "#ff9dbd")
+          + cloth(p, "M 52 70 Q 100 57 148 70 Q 155 82.4 142 84.4 Q 100 72.6 58 84.4 Q 45 82.4 52 70 Z", dark(c, 0.12), c, { gloss: true }) + stitch("M 52.6 76.6 Q 100 64 147.4 76.6", "#ffffff", 0.8);
+      case "beanie": {
+        let fluff = "";
+        for (let k = 0; k < 12; k++) {
+          const a = (k * Math.PI) / 6;
+          fluff += `<circle cx="${f1(100 + 10 * Math.cos(a))}" cy="${f1(15 + 10 * Math.sin(a))}" r="5" fill="${c2}" stroke="${dark(c, 0.12)}" stroke-width="1"/>`;
+        }
+        return fluff + `<circle cx="100" cy="15" r="11.4" fill="${c2}"/>` + [[95, 10], [102, 8], [94, 16], [105, 15], [99, 20]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.6" fill="#ffffff"/>`).join("")
+          + cloth(p, "M 52 76 C 50 40 70 20 100 20 C 130 20 150 40 148 76 Q 100 68 52 76 Z", f, c, { knit: 0.75 })
+          + crease("M 76 28 Q 69 44 70.6 63 M 100 22 L 100 58 M 124 28 Q 131 44 129.4 63", 0.26, 2) + glint("M 63 52 C 66 38 75 29 87 25.4", 0.45, 3.4)
+          + cloth(p, "M 49 61.6 Q 100 51.6 151 61.6 L 151 80.4 Q 100 70.4 49 80.4 Z", dark(c, 0.08), c, { rib: true })
+          + heart(124, 68.6, 4, "#ffffff", "#cfe0ee");
+      }
+      case "crown": {
+        const d = "M 70 48.6 L 67.6 21.6 L 82 35 L 92 11.6 L 100 30.6 L 108 11.6 L 118 35 L 132.4 21.6 L 130 48.6 Q 100 42 70 48.6 Z";
+        return cloth(p, d, p.gold(), "#e0a21c", { gloss: true, edge: "#a9740d" })
+          + line("M 71.4 43.4 Q 100 36.8 128.6 43.4", "#fff3bd", 1.2) + line("M 72.6 39.4 L 82.6 41 M 117.4 41 L 127.4 39.4", "#a9740d", 0.8, 0.7)
+          + glint("M 72 30 L 74 41 M 91.4 19 L 87.4 31 M 108.6 19 L 111 27", 0.8, 1.3)
+          + [[67.6, 21], [92, 11], [108, 11], [132.4, 21]].map(([x, y]) => gem(x, y, 3.5, "#ffe27a")).join("")
+          + gem(100, 38.4, 4.8, "#ff5fa8") + gem(83.6, 41.4, 3.3, "#4fc3f7") + gem(116.4, 41.4, 3.3, "#7ed68a")
+          + [76, 91.6, 108.4, 124].map((x) => `<circle cx="${x}" cy="${f1(44.6 - (x > 80 && x < 120 ? 1.6 : 0))}" r="1.2" fill="#ffffff"/>`).join("")
+          + twinkle(122, 16, 4.6) + twinkle(77, 26, 3.2) + twinkle(100, 22, 2.4);
+      }
       case "bunny":
-        return [[78, -12], [122, 12]].map(([x, r]) => `<g transform="rotate(${r} ${x} 4)"><ellipse cx="${x}" cy="2" rx="10" ry="26" fill="${c}" stroke="${L}" stroke-width="2"/><ellipse cx="${x}" cy="5" rx="5" ry="18" fill="${c2}"/></g>`).join("") + band(c);
-      case "cat":
-        return sh("M 62 46 L 66 12 L 90 32 Z", c, L) + sh("M 67.5 39 L 69.5 21 L 83 32 Z", c2, c2) + sh(mirror("M 62 46 L 66 12 L 90 32 Z"), c, L) + sh(mirror("M 67.5 39 L 69.5 21 L 83 32 Z"), c2, c2) + band(c);
-      case "bow": return bow(128, 40, c, 2.1);
+        return [[78, -12], [122, 12]].map(([x, r]) => `<g transform="rotate(${r} ${x} 4)">`
+          + cloth(p, `M ${x} -24 C ${x + 13} -24 ${x + 11} 12 ${x + 6} 28 L ${x - 6} 28 C ${x - 11} 12 ${x - 13} -24 ${x} -24 Z`, c, c)
+          + cloth(p, `M ${x} -16 C ${x + 7} -16 ${x + 6} 8 ${x + 3} 22 L ${x - 3} 22 C ${x - 6} 8 ${x - 7} -16 ${x} -16 Z`, c2, c2, { gloss: true, w: 0.8 })
+          + `</g>`).join("") + band(c) + bow(122, 33, c2, 0.72) + twinkle(66, -8, 3.4, "#ffd1e0");
+      case "cat": {
+        const ear = "M 62 46 Q 61 24 65.4 12 Q 80 18 90.4 32 Z", inEar = "M 67.4 39 Q 67.4 27 69.6 20.4 Q 78 25 83.4 32.4 Z";
+        return both(cloth(p, ear, c, c, { gloss: true, edge: c2 }) + cloth(p, inEar, c2, c2) + line("M 70 36 L 72 28 M 73.6 36 L 78 30", "#ffffff", 0.9, 0.8)) + band(c, c2) + gem(127, 33.6, 3.6, "#ffd54f") + twinkle(66, 20, 2.6, "#ffffff", 0.8);
+      }
+      case "bow": return bow(128, 40, c, 2.15) + twinkle(147, 22, 4.4, "#fff3a8") + twinkle(108, 26, 2.8);
       case "flowers": {
-        const cols = ["#ff8fab", "#fff59d", "#ce93d8", "#ffffff", "#90caf9", "#ffcc80"];
-        let o = `<path d="M 54 70 Q 56 26 100 26 Q 144 26 146 70" stroke="${c}" stroke-width="4" fill="none"/>`;
+        const cols = ["#ff8fab", "#fff3a0", "#ce93d8", "#ffffff", "#90caf9", "#ffcc80"];
+        let o = line("M 54 70 Q 56 26 100 26 Q 144 26 146 70", dark(c, 0.18), 4.4) + line("M 54 70 Q 56 26 100 26 Q 144 26 146 70", c, 2.6);
+        for (let k = 0; k < 8; k++) {
+          const a = Math.PI + ((k + 0.5) / 8) * Math.PI;
+          const x = f1(100 + 48 * Math.cos(a)), y = f1(72 + 44 * Math.sin(a)), deg = f1((a * 180) / Math.PI + 90);
+          o += leaf(x, y, deg + 20, 1.35) + leaf(x, y, deg + 190, 1.2);
+        }
         for (let k = 0; k <= 8; k++) {
           const a = Math.PI + (k / 8) * Math.PI;
-          o += flower(f1(100 + 48 * Math.cos(a)), f1(72 + 44 * Math.sin(a)), cols[k % cols.length], 2.1);
+          const x = f1(100 + 48 * Math.cos(a)), y = f1(72 + 44 * Math.sin(a)), col = cols[k % cols.length];
+          o += flower(x, y, dark(col, 0.14), 2.3, col) + flower(x, y, col, 1.65, "#ffca28");
         }
-        return o;
+        return o + twinkle(77, 30, 3) + twinkle(139, 47, 2.4);
       }
       case "beret":
-        return `<g transform="rotate(-8 100 40)">${sh("M 46 52 Q 48 20 100 18 Q 154 20 156 46 Q 150 62 100 62 Q 54 64 46 52 Z", c, L)}<path d="M 100 19 L 102 8" stroke="${L}" stroke-width="3.4" stroke-linecap="round"/></g>`;
+        return `<g transform="rotate(-8 100 40)">` + cloth(p, "M 46 52 C 46 28 66 18 100 18 C 138 18 158 30 156 46 C 152 60 128 62.4 100 62.4 C 64 62.4 48 63 46 52 Z", c, c, { gloss: true })
+          + crease("M 60 56 Q 80 48 100 49 M 112 24 Q 140 28 150 42", 0.18, 2.4) + glint("M 56 42 C 62 28 78 23 94 22.4", 0.55, 4)
+          + cloth(p, "M 52.6 55.4 Q 100 67 148 55.6 L 146.6 61 Q 100 73 54.4 61 Z", dark(c, 0.14), c)
+          + line("M 100 19 Q 99.6 12 103.4 8", L, 4.2) + line("M 100 19 Q 99.6 12 103.4 8", c, 2) + `</g>`
+          + gem(127, 51, 4, "#ffd54f") + flower(118.6, 53.6, "#ffffff", 0.9);
       case "berrycap": {
-        let o = sh("M 52 78 Q 46 20 100 16 Q 154 20 148 78 Q 100 66 52 78 Z", c, L);
-        for (const [x, y] of [[70, 50], [86, 38], [100, 54], [114, 38], [130, 50], [78, 66], [122, 66], [100, 30]]) o += `<ellipse cx="${x}" cy="${y}" rx="1.8" ry="2.6" fill="#ffe082"/>`;
-        return o + sh("M 76 26 L 88 14 L 92 22 L 100 8 L 108 22 L 112 14 L 124 26 Q 100 34 76 26 Z", "#66bb6a", "#388e3c") + `<path d="M 100 9 L 101 0" stroke="#388e3c" stroke-width="3" stroke-linecap="round"/>`;
+        let o = cloth(p, "M 52 78 C 46 36 68 16 100 16 C 132 16 154 36 148 78 Q 100 66 52 78 Z", c, c, { gloss: true });
+        for (const [x, y] of [[70, 50], [86, 38], [100, 54], [114, 38], [130, 50], [78, 66], [122, 66], [100, 30], [62, 64], [138, 64]]) o += `<ellipse cx="${x}" cy="${y + 0.8}" rx="2.3" ry="3.1" fill="#a81d2e" opacity=".55"/><ellipse cx="${x}" cy="${y}" rx="1.8" ry="2.6" fill="#ffe082"/><circle cx="${x - 0.5}" cy="${y - 0.8}" r=".6" fill="#ffffff"/>`;
+        return o + glint("M 62 52 C 66 36 76 27 88 23", 0.5, 4)
+          + cloth(p, "M 74 28 Q 82 22 88 13.6 Q 91 18 93 22 Q 97 15 100 7 Q 103 15 107 22 Q 109 18 112 13.6 Q 118 22 126 28 Q 116 28.6 112 33.6 Q 106 28 100 32.6 Q 94 28 88 33.6 Q 84 28.6 74 28 Z", "#6cc072", "#4a9a52")
+          + line("M 100 9 Q 99.6 3 103.6 -.4", "#3d8a45", 3.2) + flower(126, 30, "#ffffff", 1);
       }
-      case "starpins": return star(126, 48, 8, c, L) + star(140, 66, 6.5, "#ff8fab", dark("#ff8fab")) + star(110, 38, 5.5, "#90caf9", dark("#90caf9"));
+      case "starpins": {
+        const pin = (x, y, r, col) => line(`M ${x - r * 1.4} ${y + r * 0.9} L ${x} ${y}`, "#d9dbe6", 2.2) + star(x, y, r, col, dark(col, 0.32)) + star(x, y + 0.4, r * 0.54, light(col, 0.55)) + `<circle cx="${f1(x - r * 0.24)}" cy="${f1(y - r * 0.3)}" r="${f1(r * 0.17)}" fill="#ffffff"/>`;
+        return pin(126, 48, 8.6, c) + pin(140.4, 66, 6.8, "#ff8fab") + pin(109.6, 37.4, 5.8, "#90caf9") + twinkle(137, 39, 3.4) + twinkle(150, 56, 2.4, "#fff3a8") + twinkle(117, 56, 2);
+      }
       // 캐릭터 머리띠: 색 머리띠 + 정수리에 캐릭터 그림 (진짜 그림 파일이 있으면 그 그림)
       case "charband": case "hachuband": {
         const name = it.motif || "hachu";
-        return band(c, it.color2 || dark(c)) + motif(name, 100, CHARBAND_Y[name] ?? 24, 1.5);
+        return band(c, it.color2 || edge(c)) + motif(name, 100, CHARBAND_Y[name] ?? 24, 1.5) + twinkle(131, 25, 3.6, "#fff3a8") + twinkle(68, 31, 2.8);
       }
       default: return "";
     }
   }
 
   // ───────── 머리 ─────────
+  // 머리 조각: 모양 + 짙은 결 + 밝은 결
   const HB = {
-    head: "M 50 92 Q 46 30 100 30 Q 154 30 150 92 Q 150 114 140 124 L 60 124 Q 50 114 50 92 Z",
-    long: "M 50 90 Q 46 28 100 28 Q 154 28 150 90 L 156 214 Q 142 224 128 218 Q 114 226 100 220 Q 86 226 72 218 Q 58 224 44 214 Z",
-    bob: "M 48 92 Q 44 28 100 28 Q 156 28 152 92 L 155 132 Q 146 142 136 136 Q 118 142 100 138 Q 82 142 64 136 Q 54 142 45 132 Z",
-    short: "M 50 92 Q 46 30 100 30 Q 154 30 150 92 L 151 114 Q 146 122 140 114 L 60 114 Q 54 122 49 114 Z",
-    wavy: "M 50 90 Q 46 28 100 28 Q 154 28 150 90 Q 162 118 152 146 Q 164 176 154 210 Q 128 228 100 220 Q 72 228 46 210 Q 36 176 48 146 Q 38 118 50 90 Z",
-    princess: "M 50 90 Q 46 28 100 28 Q 154 28 150 90 L 154 194 Q 100 210 46 194 Z",
-    boy: "M 51 86 Q 46 27 100 26 Q 154 27 149 86 Q 140 60 100 58 Q 60 60 51 86 Z", // 뒷머리가 귀 아래로 내려오지 않게
-    jadoo: "M 48 92 Q 44 28 100 28 Q 156 28 152 92 L 153 120 Q 146 128 138 122 L 62 122 Q 54 128 47 120 Z", // 턱까지 오는 짧은 단발
+    head: ["M 50 92 Q 46 30 100 30 Q 154 30 150 92 Q 151 112 138 120.6 Q 126 126 116 122 L 84 122 Q 74 126 62 120.6 Q 49 112 50 92 Z",
+      ["M 53 96 C 53 106 56 114 62 119", "M 147 96 C 147 106 144 114 138 119"], []],
+    long: ["M 50 90 Q 46 28 100 28 Q 154 28 150 90 C 152 130 157 175 157.4 212 Q 150 222.4 142 217 Q 134 226.4 125 218 Q 114 227.4 100 220 Q 86 227.4 75 218 Q 66 226.4 58 217 Q 50 222.4 42.6 212 C 43 175 48 130 50 90 Z",
+      ["M 55 104 C 52 138 54 178 49 211", "M 64 126 C 60 156 66 190 60 215", "M 74 150 C 71 176 77 200 74.6 216", "M 87 170 C 85.6 190 89.6 206 88 220", "M 145 104 C 148 138 146 178 151 211", "M 136 126 C 140 156 134 190 140 215", "M 126 150 C 129 176 123 200 125.4 216", "M 113 170 C 114.4 190 110.4 206 112 220"],
+      ["M 53 128 C 50 156 52 178 47.6 200", "M 69 138 C 66 160 69 186 66.6 208", "M 148 126 C 151 156 149 178 153.4 200", "M 131 138 C 134 160 131 186 133.4 208", "M 81 160 C 80 180 83 198 81.6 212"]],
+    bob: ["M 48 92 Q 44 28 100 28 Q 156 28 152 92 C 154 106 156 122 155 131.6 Q 147 142.6 136 136 Q 118 143 100 138 Q 82 143 64 136 Q 53 142.6 45 131.6 C 44 122 46 106 48 92 Z",
+      ["M 52 96 C 50 112 52 126 49.6 134", "M 60 108 C 58 120 61.6 130 60 137", "M 72 116 L 73 137", "M 148 96 C 150 112 148 126 150.4 134", "M 140 108 C 142 120 138.4 130 140 137", "M 128 116 L 127 137"],
+      ["M 56 100 C 54.6 114 56.6 124 54 133", "M 144 100 C 145.4 114 143.4 124 146 133"]],
+    short: ["M 50 92 Q 46 30 100 30 Q 154 30 150 92 L 151 113.6 Q 146 122.6 140 114.4 L 60 114.4 Q 54 122.6 49 113.6 Z",
+      ["M 54 94 C 53 104 55 110 55.6 116", "M 62 100 L 63 113", "M 146 94 C 147 104 145 110 144.4 116", "M 138 100 L 137 113"], ["M 58 96 L 59.6 111", "M 142 96 L 140.4 111"]],
+    wavy: ["M 50 90 Q 46 28 100 28 Q 154 28 150 90 Q 162 118 152 146 Q 164 176 154 210 Q 144 218 136 214 Q 128 228 114 220 Q 100 230 86 220 Q 72 228 64 214 Q 56 218 46 210 Q 36 176 48 146 Q 38 118 50 90 Z",
+      ["M 56 110 C 68 126 45 144 58 160 C 71 176 46 192 56 212", "M 144 110 C 132 126 155 144 142 160 C 129 176 154 192 144 212", "M 70 146 C 82 164 60 182 74 198 C 82 208 72 214 76 220", "M 130 146 C 118 164 140 182 126 198 C 118 208 128 214 124 220", "M 92 172 C 100 188 84 202 94 220", "M 108 172 C 100 188 116 202 106 220"],
+      ["M 50 120 C 62 136 42 152 52 168 C 60 180 48 192 50 200", "M 150 120 C 138 136 158 152 148 168 C 140 180 152 192 150 200", "M 76 164 C 82 176 68 188 78 202", "M 124 164 C 118 176 132 188 122 202"]],
+    princess: ["M 50 90 Q 46 28 100 28 Q 154 28 150 90 L 154 194 Q 100 210 46 194 Z",
+      ["M 55 104 C 52 138 54 170 50 193", "M 65 128 C 62 158 66 182 62 199", "M 78 156 C 76 176 80 192 78 203", "M 145 104 C 148 138 146 170 150 193", "M 135 128 C 138 158 134 182 138 199", "M 122 156 C 124 176 120 192 122 203", "M 100 176 L 100 205"],
+      ["M 59 124 C 56 150 59 174 56 192", "M 141 124 C 144 150 141 174 144 192"]],
+    boy: ["M 51 86 Q 46 27 100 26 Q 154 27 149 86 Q 140 60 100 58 Q 60 60 51 86 Z", // 뒷머리가 귀 아래로 내려오지 않게
+      ["M 56 72 C 58 56 66 44 78 37", "M 144 72 C 142 56 134 44 122 37"], []],
+    jadoo: ["M 48 92 Q 44 28 100 28 Q 156 28 152 92 L 153 120 Q 146 128.4 138 122 L 62 122 Q 54 128.4 47 120 Z", // 턱까지 오는 짧은 단발
+      ["M 51.6 96 L 53.6 121", "M 62 104 L 63.4 121", "M 148.4 96 L 146.4 121", "M 138 104 L 136.6 121"], ["M 56 98 L 58 119", "M 144 98 L 142 119"]],
   };
   // 앞머리: 이마만 덮고, 옆은 얼굴 테두리(가운데 100,82 · 가로 47 · 세로 46) 바깥으로만 내려와요 (볼을 가리지 않게)
   const HF = {
-    bangs: "M 50 92 Q 44 30 100 29 Q 156 30 150 92 Q 149 78 144 70 Q 134 80 122 71 Q 112 81 100 73 Q 88 81 78 71 Q 66 80 56 70 Q 51 78 50 92 Z",
-    side: "M 50 92 Q 44 30 100 29 Q 156 30 150 92 Q 149 70 136 58 Q 114 48 92 58 Q 72 66 60 70 Q 51 76 50 92 Z",
-    blunt: "M 50 92 Q 44 30 100 29 Q 156 30 150 92 Q 149 78 145 69 Q 100 75 55 69 Q 51 78 50 92 Z", // 일자 앞머리 (자두 머리)
+    bangs: ["M 50 92 C 44 52 62 29 100 29 C 138 29 156 52 150 92 C 149 81 147 74 143.4 68.4 C 138.4 75.4 130 76.2 123.4 68.2 C 117 75.8 108 77.2 101.2 69.2 C 94 77.2 84.4 76.6 77.6 68.2 C 71 76 62 75.6 57 68.4 C 53 74.4 51 82.4 50 92 Z",
+      ["M 102 31 C 101 44 100.6 57 101.2 69", "M 96 31.6 C 86 41 79 54 77.8 67.6", "M 110 31.6 C 119 42 123.6 54 123.4 67.6", "M 86 33.6 C 70 41 59 54 57.2 67.8", "M 121 34.6 C 135 43 142.6 55 143.2 67.8", "M 66 46 C 57 56 53 68 52 83", "M 134 46 C 143 56 147 68 148 83"],
+      ["M 93 37 C 87 48 85 59 87 71", "M 112 37 C 116.6 48 115 60 112 72", "M 74 43 C 67 51 64.6 61 66.4 70.6", "M 129 43 C 135 51 136.6 61 134 70.8"]],
+    side: ["M 50 92 Q 44 30 100 29 Q 156 30 150 92 Q 149 70 136 58 Q 114 48 92 58 Q 72 66 60 70 Q 51 76 50 92 Z",
+      ["M 122 33 C 104 43 84 56 61 69", "M 110 30.6 C 90 38 70 52 54.6 70", "M 128 37 C 116 45 102 50 90 57", "M 124 33 C 139 40 147 55 148 74", "M 96 31 C 78 36 62 48 55 62"],
+      ["M 104 36 C 88 45 74 56 63 64", "M 133 40 C 142 48 146 58 147.4 70", "M 118 42 C 108 46 98 51 92 54"]],
+    blunt: ["M 50 92 Q 44 30 100 29 Q 156 30 150 92 Q 149 78 145 69 Q 100 75.6 55 69 Q 51 78 50 92 Z", // 일자 앞머리 (자두 머리)
+      ["M 98 31 C 96 46 95 58 95 72", "M 108 31 C 110 46 112 58 112 71.6", "M 88 33 C 82 46 79 58 78 71", "M 118 34 C 126 46 129.6 58 130 70.4", "M 76 38 C 68 48 63.6 58 63 69.6", "M 127 40 C 137 50 141.4 60 142 69.6"],
+      ["M 92 40 C 89 52 88 62 88 71", "M 118 42 C 121 52 122 62 122 71", "M 72 46 C 69 54 70 62 70.4 69"]],
     // 남자아이 짧은 머리: 이마가 보이는 짧은 앞머리, 옆머리는 귀 위에서 끝
-    boy: "M 53 86 Q 48 30 100 30 Q 152 30 147 86 Q 145 72 140 62 L 132 68 L 126 56 L 116 64 L 108 54 L 100 64 L 92 54 L 84 64 L 74 56 L 68 68 L 60 62 Q 55 72 53 86 Z",
+    boy: ["M 53 86 Q 48 30 100 30 Q 152 30 147 86 Q 145 72 140 62 L 132 68 L 126 56 L 116 64 L 108 54 L 100 64 L 92 54 L 84 64 L 74 56 L 68 68 L 60 62 Q 55 72 53 86 Z",
+      ["M 98 33 C 92 40 86 48 83.6 60", "M 105 34 C 108 42 109 48 108 53", "M 118 36 C 124 42 126.4 48 126 55", "M 80 37 C 74 44 69 54 68 65", "M 136 46 C 142 54 145 66 146 78", "M 64 46 C 58 54 55 66 54 78"],
+      ["M 90 38 C 86 44 84 50 83 56", "M 113 36 C 117 42 118 50 116.6 60"]],
   };
   // 앞으로 내려온 옆머리: 귀를 덮고 어깨 위로 내려오되, 얼굴 테두리 안으로는 들어오지 않아요
-  const LOCK = "M 52 84 Q 40 128 46 172 Q 52 180 60 172 Q 54 130 56 98 Q 55 89 52 84 Z";
-  const LOCK_WAVY = "M 52 84 Q 38 108 47 128 Q 38 150 47 174 Q 53 180 61 172 Q 52 150 57 128 Q 50 108 56 98 Q 55 89 52 84 Z";
-  const TAIL_LOW = "M 56 100 Q 30 122 33 162 Q 35 190 50 202 Q 46 172 57 150 Q 66 128 64 106 Z";
-  const TAIL_HIGH = "M 66 50 Q 30 38 24 80 Q 20 122 38 152 Q 36 112 48 86 Q 56 68 72 58 Z";
-  const PONY = "M 106 30 Q 152 8 162 58 Q 168 110 150 152 Q 152 104 140 74 Q 128 48 108 40 Z";
-  const SIDEPONY = "M 140 64 Q 178 72 173 130 Q 170 176 156 198 Q 158 156 153 128 Q 149 100 141 84 Z"; // 뒤에 그려서 얼굴 뒤로 지나가요
-  const JADOO_TAIL = "M 58 52 Q 40 38 22 42 Q 32 50 28 58 Q 42 62 56 68 Z";                           // 자두 머리: 귀 위에서 옆으로 뻗친 짧은 꽁지
+  const LOCK = ["M 52 84 Q 40 128 46 172 Q 52 180.6 60 172 Q 54 130 56 98 Q 55 89 52 84 Z", ["M 52.4 96 C 47 124 49 150 53 173"], ["M 50 108 C 45.6 132 46.6 150 48.4 167"]];
+  const LOCK_WAVY = ["M 52 84 Q 38 108 47 128 Q 38 150 47 174 Q 53 180.6 61 172 Q 52 150 57 128 Q 50 108 56 98 Q 55 89 52 84 Z", ["M 53 92 C 44 108 55 126 48 142 C 42.4 156 52 166 54 174"], ["M 48 104 C 43 114 51 124 48 132", "M 46 146 C 42.6 154 46 164 48 170"]];
+  const TAIL_LOW = ["M 56 100 Q 30 122 33 162 Q 35 190 50 202 Q 46 172 57 150 Q 66 128 64 106 Z", ["M 57 108 C 42 126 38 148 40 168 C 41 182 45 192 49 199", "M 61 114 C 52 132 45.6 150 45.6 173"], ["M 52 117 C 40 134 36.4 150 37 166"]];
+  const TAIL_HIGH = ["M 66 50 Q 30 38 24 80 Q 20 122 38 152 Q 36 112 48 86 Q 56 68 72 58 Z", ["M 66 54 C 40 52 28 76 28 100 C 28 122 32 137 36.6 147", "M 68 58 C 50 62 40 80 37.6 104"], ["M 56 49.6 C 37 55 27 74 26.6 94"]];
+  const PONY = ["M 106 30 Q 152 8 162 58 Q 168 110 150 152 Q 152 104 140 74 Q 128 48 108 40 Z", ["M 110 33.6 C 140 23 156 47 158.4 74 C 160.4 104 156 128 151 146", "M 112 37.6 C 134 38 146 58 149 82 C 152 106 152 126 150.4 142"], ["M 120 27.4 C 142 23 154.4 40 158.4 61", "M 156 96 C 156 112 154.6 124 153 134"]];
+  const SIDEPONY = ["M 140 64 Q 178 72 173 130 Q 170 176 156 198 Q 158 156 153 128 Q 149 100 141 84 Z", ["M 145 70 C 170 82 168 116 166 140 C 164 166 160 184 157.4 194", "M 143 78 C 158 92 160 120 160 148"], ["M 153 70.6 C 170 82 172 104 170 124", "M 164 144 C 163 158 161 170 159 180"]]; // 뒤에 그려서 얼굴 뒤로 지나가요
+  const JADOO_TAIL = ["M 58 52 Q 40 38 22 42 Q 32 50 28 58 Q 42 62 56 68 Z", ["M 55 56 C 45 48 36 45 26 45", "M 55 62 C 46 57.6 40 56 31 55.6"], []];                           // 자두 머리: 귀 위에서 옆으로 뻗친 짧은 꽁지
   const CURLS_BACK = [[50, 70], [58, 46], [76, 30], [100, 24], [124, 30], [142, 46], [150, 70], [154, 96], [152, 122], [146, 144], [48, 96], [48, 122], [54, 144], [70, 150], [130, 150]];
   const CURLS_FRONT = [[62, 64], [76, 56], [92, 53], [108, 53], [124, 56], [138, 64]];
 
+  const hairEdge = (col) => dark(col, 0.44);
+  const hairHi = (col) => (lum(col) < 0.4 ? light(col, 0.3) : light(col, 0.46));
+  function lock(p, [d, dk = [], lt = []], col) {
+    return path(d, p.hair(col))
+      + dk.map((s) => line(s, dark(col, 0.34), 1.1, 0.6)).join("")
+      + lt.map((s) => line(s, hairHi(col), 1.7, 0.5)).join("")
+      + line(d, hairEdge(col), 1.6);
+  }
+  // 앞머리 + 이마에 떨어지는 옅은 그림자
+  const fringe = (p, piece, col) => path(piece[0], "#a8473f", ` opacity=".14" transform="translate(0 3.2)"`) + lock(p, piece, col);
+  // 동그랗게 말린 머리 한 덩이
+  const curl = (p, x, y, r, col) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${p.hair(col)}" stroke="${hairEdge(col)}" stroke-width="1.6"/>`
+    + line(`M ${f1(x - r * 0.62)} ${y} C ${f1(x - r * 0.6)} ${f1(y - r * 0.7)} ${f1(x + r * 0.62)} ${f1(y - r * 0.68)} ${f1(x + r * 0.6)} ${y} C ${f1(x + r * 0.58)} ${f1(y + r * 0.55)} ${f1(x - r * 0.2)} ${f1(y + r * 0.58)} ${f1(x - r * 0.24)} ${f1(y + r * 0.06)}`, texture(col), 1.25, 0.85)
+    + line(`M ${f1(x - r * 0.6)} ${f1(y - r * 0.44)} Q ${f1(x - r * 0.2)} ${f1(y - r * 0.82)} ${f1(x + r * 0.28)} ${f1(y - r * 0.72)}`, hairHi(col), 2, 0.75);
+
   // 뿌까 머리: 땋은 머리를 돌돌 말아 올린 동그란 머리 (바깥 고리에 땋은 마디 8개 + 안쪽 고리 4개)
   // 땋은 마디의 줄 색: 까만 머리에는 밝은 줄, 밝은 머리에는 진한 줄 (테두리 색만으로는 까만 머리에서 안 보여요)
-  const texture = (col) => { const [r, g, b] = rgb(col); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.4 ? light(col, 0.32) : dark(col, 0.3); };
-  function braidBun(x, y, r, col, L) {
-    let o = `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}" stroke="${L}" stroke-width="2"/>`;
+  const texture = (col) => (lum(col) < 0.4 ? light(col, 0.32) : dark(col, 0.3));
+  function braidBun(p, x, y, r, col) {
+    let o = `<circle cx="${x}" cy="${y}" r="${r}" fill="${p.hair(col)}" stroke="${hairEdge(col)}" stroke-width="1.8"/>`;
     const T = texture(col);
     const ring = (n, rr, rx, ry, w) => {
       for (let k = 0; k < n; k++) {
         const a = (k * 2 * Math.PI) / n;
         const cx = f1(x + rr * Math.cos(a)), cy = f1(y + rr * Math.sin(a));
-        o += `<ellipse cx="${cx}" cy="${cy}" rx="${f1(rx)}" ry="${f1(ry)}" transform="rotate(${f1((a * 180) / Math.PI + 90)} ${cx} ${cy})" fill="${col}" stroke="${T}" stroke-width="${w}"/>`;
+        o += `<ellipse cx="${cx}" cy="${cy}" rx="${f1(rx)}" ry="${f1(ry)}" transform="rotate(${f1((a * 180) / Math.PI + 90)} ${cx} ${cy})" fill="${p.hair(col)}" stroke="${T}" stroke-width="${w}"/>`;
       }
     };
-    ring(8, r * 0.64, r * 0.36, r * 0.24, 1.4);
-    ring(4, r * 0.24, r * 0.24, r * 0.16, 1.2);
-    return o + `<path d="M ${f1(x - r * 0.5)} ${f1(y - r * 0.55)} Q ${x} ${f1(y - r * 0.85)} ${f1(x + r * 0.5)} ${f1(y - r * 0.55)}" stroke="${light(col, 0.45)}" stroke-width="2" fill="none" opacity=".6"/>`;
+    ring(8, r * 0.64, r * 0.36, r * 0.24, 1.3);
+    ring(4, r * 0.24, r * 0.24, r * 0.16, 1.1);
+    return o + line(`M ${f1(x - r * 0.62)} ${f1(y - r * 0.5)} Q ${x} ${f1(y - r * 0.98)} ${f1(x + r * 0.5)} ${f1(y - r * 0.6)}`, hairHi(col), 2.2, 0.75) + twinkle(f1(x - r * 0.36), f1(y - r * 0.55), 3, "#ffffff", 0.8);
   }
-  function braid(x0, y0, x1, y1, n, col, L) {
+  function braid(p, x0, y0, x1, y1, n, col) {
     let o = "";
-    const T = texture(col);
+    const T = texture(col), L = hairEdge(col);
     for (let k = 0; k < n; k++) {
       const t = k / (n - 1);
       const x = f1(x0 + (x1 - x0) * t + (k % 2 ? 1.5 : -1.5)), y = f1(y0 + (y1 - y0) * t);
-      // 마디 하나 + 안쪽 땋은 결 (V 모양)
-      o += `<ellipse cx="${x}" cy="${y}" rx="8" ry="9" fill="${col}" stroke="${L}" stroke-width="1.8"/>`
-        + `<path d="M ${f1(x - 5)} ${f1(y - 4)} Q ${x} ${f1(y + 3)} ${f1(x + 5)} ${f1(y - 4)}" stroke="${T}" stroke-width="1.6" fill="none" stroke-linecap="round"/>`;
+      // 마디 하나 + 안쪽 땋은 결 (V 모양) + 빛
+      o += `<ellipse cx="${x}" cy="${y}" rx="8" ry="9" fill="${p.hair(col)}" stroke="${L}" stroke-width="1.6"/>`
+        + line(`M ${f1(x - 5.6)} ${f1(y - 4.4)} Q ${f1(x - 1)} ${f1(y - 0.6)} ${x} ${f1(y + 6)} Q ${f1(x + 1)} ${f1(y - 0.6)} ${f1(x + 5.6)} ${f1(y - 4.4)}`, T, 1.3, 0.85)
+        + line(`M ${f1(x - 5.4)} ${f1(y + 0.4)} Q ${f1(x - 4.6)} ${f1(y + 3.4)} ${f1(x - 2.8)} ${f1(y + 4.8)}`, hairHi(col), 1.8, 0.65);
     }
-    return o + `<path d="M ${x1 - 6} ${y1 + 8} Q ${x1} ${y1 + 22} ${x1 + 6} ${y1 + 8} Z" fill="${col}" stroke="${L}" stroke-width="1.8"/>` + tie(x1, y1 + 7);
+    return o + lock(p, [`M ${x1 - 6} ${y1 + 8} Q ${x1 - 7} ${y1 + 18} ${x1} ${y1 + 24} Q ${x1 + 7} ${y1 + 18} ${x1 + 6} ${y1 + 8} Z`, [`M ${x1} ${y1 + 11} L ${x1} ${y1 + 21}`], []], col) + tie(x1, y1 + 8);
   }
-  function hairBack(id, col, cover) {
-    const L = dark(col, 0.38), s = (d) => sh(d, col, L);
-    const bun = (x, y, r) => (cover ? "" : `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}" stroke="${L}" stroke-width="2"/><path d="M ${x - r * 0.5} ${y - r * 0.2} Q ${x} ${y - r * 0.7} ${x + r * 0.5} ${y - r * 0.2}" stroke="${L}" stroke-width="1.2" fill="none"/>`);
+  function hairBack(p, id, col, cover) {
+    const s = (piece) => lock(p, piece, col);
+    const bun = (x, y, r) => (cover ? "" : `<circle cx="${x}" cy="${y}" r="${r}" fill="${p.hair(col)}" stroke="${hairEdge(col)}" stroke-width="1.7"/>`
+      + line(`M ${f1(x - r * 0.72)} ${f1(y + r * 0.1)} C ${f1(x - r * 0.5)} ${f1(y - r * 0.72)} ${f1(x + r * 0.66)} ${f1(y - r * 0.62)} ${f1(x + r * 0.56)} ${f1(y + r * 0.06)} C ${f1(x + r * 0.5)} ${f1(y + r * 0.56)} ${f1(x - r * 0.26)} ${f1(y + r * 0.5)} ${f1(x - r * 0.2)} ${f1(y + r * 0.02)}`, dark(col, 0.34), 1.15, 0.75)
+      + line(`M ${f1(x - r * 0.88)} ${f1(y + r * 0.34)} Q ${f1(x - r * 0.2)} ${f1(y + r * 0.9)} ${f1(x + r * 0.76)} ${f1(y + r * 0.46)}`, dark(col, 0.34), 1, 0.6)
+      + line(`M ${f1(x - r * 0.64)} ${f1(y - r * 0.48)} Q ${f1(x - r * 0.2)} ${f1(y - r * 0.86)} ${f1(x + r * 0.34)} ${f1(y - r * 0.74)}`, hairHi(col), 2.4, 0.75));
     switch (id) {
       case "long": case "halfup": return s(HB.long);
-      case "twinlow": return s(TAIL_LOW) + s(mirror(TAIL_LOW)) + s(HB.head);
-      case "twinhigh": return s(TAIL_HIGH) + s(mirror(TAIL_HIGH)) + s(HB.head);
+      case "twinlow": return both(s(TAIL_LOW)) + s(HB.head);
+      case "twinhigh": return both(s(TAIL_HIGH)) + s(HB.head);
       case "pony": return s(PONY) + s(HB.head);
       case "bun": return bun(100, 20, 19) + s(HB.head);
       case "spacebuns": return bun(64, 36, 15) + bun(136, 36, 15) + s(HB.head);
       case "bob": return s(HB.bob);
       case "wavy": return s(HB.wavy);
       case "short": return s(HB.short);
-      case "princess": return s(HB.princess) + [[52, 200], [68, 208], [84, 212], [116, 212], [132, 208], [148, 200]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="10" fill="${col}" stroke="${L}" stroke-width="2"/>`).join("");
-      case "curly": return CURLS_BACK.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="18" fill="${col}" stroke="${L}" stroke-width="2"/>`).join("") + `<ellipse cx="100" cy="88" rx="52" ry="58" fill="${col}"/>`;
+      case "princess": return s(HB.princess) + [[52, 200], [68, 208], [84, 212], [116, 212], [132, 208], [148, 200]].map(([x, y]) => curl(p, x, y, 10.4, col)).join("");
+      case "curly": return CURLS_BACK.map(([x, y]) => curl(p, x, y, 18, col)).join("") + `<ellipse cx="100" cy="88" rx="52" ry="58" fill="${p.hair(col)}"/>`;
       case "sidepony": return s(SIDEPONY) + s(HB.head);
       case "pucca": return s(HB.head);
-      case "jadoo": return (cover ? "" : s(JADOO_TAIL) + s(mirror(JADOO_TAIL))) + s(HB.jadoo);
+      case "jadoo": return (cover ? "" : both(s(JADOO_TAIL))) + s(HB.jadoo);
       case "boy": return s(HB.boy);
       default: return s(HB.head);
     }
   }
-  function hairFront(id, col, cover) {
-    const L = dark(col, 0.38), s = (d) => sh(d, col, L);
-    const shine = `<path d="M 66 50 Q 80 38 98 37" stroke="${light(col, 0.45)}" stroke-width="3.5" stroke-linecap="round" fill="none" opacity=".7"/>`;
+  // 정수리의 둥근 윤기 띠
+  const halo = (col) => {
+    const c = light(col, 0.66);
+    return line("M 64 57.6 C 72 46.4 85 40.6 100 40.6 C 115 40.6 128 46.4 136 57.6", c, 8, 0.2)
+      + line("M 66.6 53.8 C 71 47.8 76.6 44.4 83 42.2", c, 3.4, 0.82)
+      + line("M 87.6 41 C 90.6 40.4 93.6 40.2 96.4 40.2", c, 3.2, 0.66)
+      + line("M 124 45.8 C 127.6 47.6 130.6 49.8 133 52.8", c, 2.2, 0.55)
+      + twinkle(74.6, 46.2, 3.4, "#ffffff", 0.85);
+  };
+  function hairFront(p, id, col, cover) {
+    const s = (piece) => lock(p, piece, col), fr = (piece) => fringe(p, piece, col);
     let o;
     switch (id) {
-      case "long": case "princess": o = s(LOCK) + s(mirror(LOCK)) + s(HF.bangs); break;
-      case "halfup": o = s(LOCK) + s(mirror(LOCK)) + s(HF.bangs) + (cover ? "" : bow(100, 30, "#ff6b9a", 1.1)); break;
-      case "twinlow": o = s(HF.bangs) + tie(50, 106) + tie(150, 106); break;
-      case "twinhigh": o = s(HF.bangs) + tie(66, 52) + tie(134, 52); break;
-      case "pony": o = s(HF.bangs) + (cover ? "" : tie(104, 33)); break;
-      case "bun": o = s(HF.bangs) + (cover ? "" : `<path d="M 88 36 Q 100 42 112 36" stroke="#ff6b9a" stroke-width="4" stroke-linecap="round" fill="none"/>`); break;
+      case "long": case "princess": o = both(s(LOCK)) + fr(HF.bangs); break;
+      case "halfup": o = both(s(LOCK)) + fr(HF.bangs) + (cover ? "" : bow(100, 31, "#ff6b9a", 1.15)); break;
+      case "twinlow": o = fr(HF.bangs) + tie(50, 106) + tie(150, 106); break;
+      case "twinhigh": o = fr(HF.bangs) + tie(66, 52) + tie(134, 52); break;
+      case "pony": o = fr(HF.bangs) + (cover ? "" : tie(104.6, 33.4)); break;
+      case "bun": o = fr(HF.bangs) + (cover ? "" : line("M 87 35.6 Q 100 42.4 113 35.6", "#cf4774", 5) + line("M 87 35.6 Q 100 42.4 113 35.6", "#ff6b9a", 3.2) + bow(113, 36, "#ff6b9a", 0.6)); break;
       // 땋은 머리는 얼굴 옆(귀 아래)에서 시작해 어깨 앞으로 내려와요
-      case "braids": o = s(HF.bangs) + braid(47, 108, 45, 196, 7, col, L) + braid(153, 108, 155, 196, 7, col, L); break;
-      case "sidebraid": o = s(HF.side) + braid(153, 106, 157, 200, 7, col, L); break;
-      case "wavy": o = s(LOCK_WAVY) + s(mirror(LOCK_WAVY)) + s(HF.side); break;
-      case "short": o = s(HF.side); break;
-      case "sidepony": o = s(HF.side) + tie(146, 70); break;
+      case "braids": o = fr(HF.bangs) + braid(p, 47, 108, 45, 196, 7, col) + braid(p, 153, 108, 155, 196, 7, col); break;
+      case "sidebraid": o = fr(HF.side) + braid(p, 153, 106, 157, 200, 7, col); break;
+      case "wavy": o = both(s(LOCK_WAVY)) + fr(HF.side); break;
+      case "short": o = fr(HF.side); break;
+      case "sidepony": o = fr(HF.side) + tie(146, 70) + bow(146, 68, "#ff6b9a", 0.6); break;
       case "pucca": // 뿌까 머리: 양쪽에 땋아서 돌돌 만 머리 + 빨간 리본
-        o = s(HF.bangs) + (cover ? "" : braidBun(58, 44, 19, col, L) + braidBun(142, 44, 19, col, L) + bow(70, 60, "#e53935", 0.6) + bow(130, 60, "#e53935", 0.6));
+        o = fr(HF.bangs) + (cover ? "" : braidBun(p, 58, 44, 19, col) + braidBun(p, 142, 44, 19, col) + bow(70, 60, "#e53935", 0.62) + bow(130, 60, "#e53935", 0.62));
         break;
       case "jadoo": // 자두 머리: 일자 앞머리 + 짧은 단발 + 옆으로 뻗친 양쪽 꽁지
-        o = s(HF.blunt) + (cover ? "" : tie(56, 59) + tie(144, 59));
+        o = fr(HF.blunt) + (cover ? "" : tie(56, 59) + tie(144, 59));
         break;
-      case "curly": o = s("M 50 92 Q 44 30 100 29 Q 156 30 150 92 Q 148 74 138 66 Q 100 58 62 66 Q 52 74 50 92 Z") + CURLS_FRONT.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="11" fill="${col}" stroke="${L}" stroke-width="1.8"/>`).join(""); break;
+      case "curly": o = fr(["M 50 92 Q 44 30 100 29 Q 156 30 150 92 Q 148 74 138 66 Q 100 58 62 66 Q 52 74 50 92 Z", ["M 70 40 Q 62 48 58 62", "M 130 40 Q 138 48 142 62"], []]) + CURLS_FRONT.map(([x, y]) => curl(p, x, y, 11, col)).join(""); break;
       case "boy": // 짧은 머리 + 뻗친 머리카락 + 짙은 눈썹
-        o = s(HF.boy) + s("M 97 31 Q 102 16 115 18 Q 106 23 105 31 Z")
-          + `<path d="M 75 80 Q 83 75 91 80 M 109 80 Q 117 75 125 80" stroke="${L}" stroke-width="3.2" fill="none" stroke-linecap="round"/>`;
+        o = fr(HF.boy) + s(["M 97 31 Q 102 16 115 18 Q 106 23 105 31 Z", ["M 101 28 Q 104 21 110 19.4"], []])
+          + both(line("M 74.4 79.4 Q 82 74.8 90.4 79.6", hairEdge(col), 3, 0.92));
         break;
-      default: o = s(HF.bangs);
+      default: o = fr(HF.bangs);
     }
-    return o + shine;
+    return o + halo(col);
   }
   const hairColor = (c) => HAIR_COLOR[c] || (c && c.startsWith && c.startsWith("#") ? c : HAIR_COLOR.black || "#3a2a24");
 
@@ -588,14 +918,14 @@
     const col = hairColor(o.hairColor);
     const hair = o.hair || "long";
     const cover = !!(hat && COVER.has(hat.shape));
-    let s = hairBack(hair, col, cover) + bodyBack();
-    if (!dress && !top) s += sh(UNDER_TOP, "#ffffff", "#d6cdd2");
-    if (!dress && !bottom) s += sh(UNDER_BOT, "#ffffff", "#d6cdd2");
+    let s = hairBack(p, hair, col, cover) + bodyBack(p);
+    if (!dress && !top) s += underTop(p);
+    if (!dress && !bottom) s += underBot(p);
     if (shoes) s += drawShoes(shoes, p);
-    if (bottom) s += drawBottom(bottom, p);
-    if (top) s += drawTop(top, p);
+    if (bottom) s += `<g class="lay-bottom">${drawBottom(bottom, p)}</g>`;
+    if (top) s += `<g class="lay-top">${drawTop(top, p)}</g>`;
     if (dress) s += drawDress(dress, p);
-    s += hands() + head() + hairFront(hair, col, cover);
+    s += hands(p) + head(p, col, hair === "boy") + hairFront(p, hair, col, cover);
     if (hat) s += drawHat(hat, p);
     return wrap(p, s, opts.viewBox || "0 -20 200 400", { cls: opts.cls || "doll", label: opts.label });
   }
@@ -621,9 +951,10 @@
     return wrap(p, draw ? draw(it, p) : "", cropFor(it), { cls: "thumb" });
   }
   function hairThumb(id, colorId) {
+    const p = new Paint();
     const col = hairColor(colorId);
-    const s = hairBack(id, col, false) + `<rect x="92" y="112" width="16" height="22" rx="6" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>` + head() + hairFront(id, col, false);
-    return wrap(new Paint(), s, "6 -6 188 232", { cls: "thumb" });
+    const s = hairBack(p, id, col, false) + limb(p, "M 92.6 114 L 107.4 114 L 108 134 Q 100 139 92 134 Z") + head(p, col, id === "boy") + hairFront(p, id, col, false);
+    return wrap(p, s, "6 -6 188 232", { cls: "thumb" });
   }
 
   // ───────── 가족 (선물 옷을 입은 모습) ─────────
@@ -631,65 +962,91 @@
   const TWIN_PANTS = { cat: "bottom", shape: "pants", color: "#5b6f9a", pattern: "denim", pc: "#ffffff" };
   const TWIN_SHOES = { cat: "shoes", shape: "sneaker", color: "#64b5f6" };
 
-  // 어른 몸 (viewBox 0 -10 200 460)
+  // 어른 몸 (viewBox 0 -10 200 460). 팔·다리·손은 왼쪽 모양을 그리고 뒤집어요
   const A = {
-    armL: "M 64 132 Q 50 190 48 246", armR: "M 136 132 Q 150 190 152 246",
-    legL: "M 68 234 L 99 234 L 96 410 L 78 410 Z", legR: "M 101 234 L 132 234 L 122 410 L 104 410 Z",
-    torso: "M 64 124 Q 100 116 136 124 L 142 140 L 136 240 L 64 240 L 58 140 Z",
+    neck: "M 92 90 L 108 90 L 109.6 122 Q 100 130.6 90.4 122 Z",
+    torso: "M 90 119 C 80 122 70 121.6 64 126 L 58 142 L 66 190 L 64 240 L 136 240 L 134 190 L 142 142 L 136 126 C 130 121.6 120 122 110 119 Z",
+    arm: "M 72 123.6 C 62 126 58.6 136 56.8 148 C 54.6 170 51 190 48.8 208 C 47 222 45 236 43.6 247 L 52.4 249 C 54.4 236 57 224 59.6 212 C 63 196 66 178 67.2 164 C 68.2 152 70.2 142 75.4 136 Z",
+    leg: "M 68 232 C 68.4 268 71 296 73.6 318 C 72.4 338 74.4 374 78.4 410 L 93.8 410 C 95.8 376 98 346 97 322 C 98.8 296 99.6 266 99.6 232 Z",
   };
-  function adultHead(kind) {
-    const hairCol = kind === "dad" ? "#2b211d" : "#7a4a2e", L = dark(hairCol, 0.4);
-    const back = kind === "mom" ? sh("M 58 76 Q 54 18 100 18 Q 146 18 142 76 L 150 150 Q 124 162 100 156 Q 76 162 50 150 Z", hairCol, L) : "";
-    const front = kind === "mom"
-      ? sh("M 60 82 Q 56 22 100 22 Q 144 22 140 82 Q 132 50 108 42 Q 84 52 64 60 Q 60 68 60 82 Z", hairCol, L)
-      : sh("M 61 74 Q 56 22 100 22 Q 144 22 139 74 Q 136 52 120 46 Q 100 54 78 44 Q 64 52 61 74 Z", hairCol, L);
-    return back + `<rect x="92" y="94" width="16" height="34" rx="6" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>`
-      + `<circle cx="62" cy="70" r="7" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/><circle cx="138" cy="70" r="7" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>`
-      + `<ellipse cx="100" cy="64" rx="38" ry="39" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>`
-      + `<g class="doll-eyes"><ellipse cx="86" cy="72" rx="4" ry="5" fill="#3a2433"/><ellipse cx="114" cy="72" rx="4" ry="5" fill="#3a2433"/><circle cx="87.4" cy="70.2" r="1.4" fill="#fff"/><circle cx="115.4" cy="70.2" r="1.4" fill="#fff"/></g>`
-      + `<path d="M 80 61 Q 86 58 92 61 M 108 61 Q 114 58 120 61" stroke="${L}" stroke-width="2" fill="none" stroke-linecap="round"/>`
-      + `<ellipse cx="76" cy="84" rx="6" ry="3.6" fill="#ff9aa8" opacity=".45"/><ellipse cx="124" cy="84" rx="6" ry="3.6" fill="#ff9aa8" opacity=".45"/>`
-      + `<path d="M 93 86 Q 100 93 107 86" stroke="#d65a74" stroke-width="2.4" fill="none" stroke-linecap="round"/>`
-      + front + (kind === "mom" ? `<circle cx="62" cy="80" r="2.6" fill="#fff" stroke="#d6cdd2"/><circle cx="138" cy="80" r="2.6" fill="#fff" stroke="#d6cdd2"/>` : "");
+  const ADULT_COLOR = { dad: "#2b211d", mom: "#7a4a2e" }; // 아빠·엄마 머리 색
+  const ADULT_FACE = {
+    dad: "M 100 25 C 124 25 138 42 138 64 C 138 80 133 90.6 122 97.4 C 114 102.4 107 104.4 100 104.4 C 93 104.4 86 102.4 78 97.4 C 67 90.6 62 80 62 64 C 62 42 76 25 100 25 Z",
+    mom: "M 100 25 C 124 25 138 42 138 63 C 138 80 130 91.4 118.4 98.8 C 111.4 103 106 104.6 100 104.6 C 94 104.6 88.6 103 81.6 98.8 C 70 91.4 62 80 62 63 C 62 42 76 25 100 25 Z",
+  };
+  const ADULT_HAIR = {
+    momBack: ["M 58 76 Q 54 18 100 18 Q 146 18 142 76 L 150 150 Q 138 160 128 155 Q 114 163 100 156 Q 86 163 72 155 Q 62 160 50 150 Z", ["M 62 86 C 58 108 60 130 54 150", "M 72 104 C 68 124 74 142 70 154", "M 138 86 C 142 108 140 130 146 150", "M 128 104 C 132 124 126 142 130 154", "M 86 118 C 84 134 88 148 86 157", "M 114 118 C 116 134 112 148 114 157"], ["M 57 104 C 55 122 57 134 53 146", "M 143 104 C 145 122 143 134 147 146"]],
+    momFront: ["M 60 82 Q 56 22 100 22 Q 144 22 140 82 Q 132 50 108 42 Q 84 52 64 60 Q 60 68 60 82 Z", ["M 108 24 C 96 38 80 50 65 58", "M 94 24 C 80 32 68 44 62 60", "M 110 24 C 112 32 110 38 108 42", "M 114 25 C 128 32 137 48 139 68"], ["M 100 28 C 90 38 78 46 70 52", "M 122 32 C 131 40 135 50 137 62"]],
+    dadFront: ["M 61 74 Q 56 22 100 22 Q 144 22 139 74 Q 136 52 120 46 Q 100 54 78 44 Q 64 52 61 74 Z", ["M 80 42 C 88 30 100 25 112 25", "M 92 47 C 100 36 112 30 124 31", "M 108 49 C 116 40 126 38 134 42", "M 70 46 C 66 54 63 62 62 70", "M 132 44 C 136 52 138 60 138 68"], ["M 86 36 C 94 29 104 27 114 28", "M 66 42 C 64 48 63 54 63 58"]],
+  };
+  function adultHead(p, kind) {
+    const mom = kind === "mom";
+    const hairCol = ADULT_COLOR[kind];
+    const face = ADULT_FACE[kind];
+    const ear = "M 65 62 C 58 59 54.6 65 56 71 C 57.4 76.4 62 78.4 66 75 Z";
+    return both(path(ear, p.face()) + line(ear, SKIN_L, 1.3) + line("M 62.4 65.6 C 59 65.4 59 70.4 62 72", SKIN_D, 1, 0.8))
+      + path(face, p.face()) + line(face, SKIN_L, 1.4)
+      + both(`<ellipse cx="75.6" cy="82.6" rx="9" ry="6" fill="${p.blush()}" opacity="${mom ? 0.8 : 0.45}"/>`)
+      + eyes(p, 85.4, 114.6, 70.4, mom ? 0.64 : 0.56, !mom)
+      + both(line(mom ? "M 79 60.4 Q 85.4 56.8 92 59.6" : "M 78 60 Q 85 56.6 93 59.4", browColor(hairCol), mom ? 1.6 : 2.8, 0.9))
+      + line("M 99.4 74 Q 99 79.6 97.4 81.6 Q 100 83.4 102.8 81.6", SKIN_D, 1.1, 0.9)
+      + (mom
+        ? path("M 92.4 89 Q 96.4 86.8 100 88.4 Q 103.6 86.8 107.6 89 Q 104.8 95.4 100 95.4 Q 95.2 95.4 92.4 89 Z", "#e0607a", ` stroke="#c14a65" stroke-width=".8"`) + line("M 92.8 89.2 Q 100 91.4 107.2 89.2", "#a8354d", 0.9) + glint("M 97.4 93 Q 100 93.6 102.6 93", 0.7, 1.1)
+        : path("M 92 88.4 Q 100 90.4 108 88.4 Q 105.4 95 100 95 Q 94.6 95 92 88.4 Z", "#a8434f") + path("M 93.6 89 Q 100 90.4 106.4 89 L 105.4 90.8 Q 100 92 94.6 90.8 Z", "#ffffff") + line("M 91 87.4 L 92.4 88.6 M 109 87.4 L 107.6 88.6", "#c9756a", 1))
+      + fringe(p, mom ? ADULT_HAIR.momFront : ADULT_HAIR.dadFront, hairCol)
+      + line(mom ? "M 74 38 C 82 30 92 27.6 102 28" : "M 78 33 C 86 28 96 26 104 26.4", light(hairCol, 0.6), 2.8, 0.55)
+      + (mom ? both(button(62.4, 80, 2.9) + twinkle(59.6, 76.4, 2.2, "#ffffff", 0.9)) : "");
   }
-  function adultBody() {
-    const arm = (d) => `<path d="${d}" stroke="${SKIN_L}" stroke-width="16" fill="none" stroke-linecap="round"/><path d="${d}" stroke="${SKIN}" stroke-width="12.5" fill="none" stroke-linecap="round"/>`;
-    return sh(A.legL, SKIN, SKIN_L) + sh(A.legR, SKIN, SKIN_L) + arm(A.armL) + arm(A.armR) + sh(A.torso, SKIN, SKIN_L);
+  function adultBody(p) {
+    return both(limb(p, A.leg) + line("M 79 320 Q 85 322.6 91 320", SKIN_D, 1, 0.45)) + both(limb(p, A.arm)) + limb(p, A.torso) + limb(p, A.neck)
+      + path("M 91.6 94 Q 100 112 108.4 94 L 108.8 108 Q 100 118 91.2 108 Z", "#d9795f", ` opacity=".24"`);
   }
-  const adultHands = () => `<circle cx="47.5" cy="252" r="7.5" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/><circle cx="152.5" cy="252" r="7.5" fill="${SKIN}" stroke="${SKIN_L}" stroke-width="2"/>`;
-  function adultShoes(color) {
-    return [87, 113].map((cx) => sh(shoe(cx, 404, 424, 13.5), color, dark(color)) + `<ellipse cx="${cx - 5}" cy="417" rx="3.4" ry="1.6" fill="#fff" opacity=".4"/>`).join("");
+  const adultHands = (p) => both(`<g transform="translate(-13.2 18.6)">${limb(p, HAND)}${line("M 57.8 239.6 L 57.4 244.4 M 61 240 L 61.2 244.8", SKIN_D, 0.8, 0.6)}</g>`);
+  function adultShoes(p, color) {
+    return [87, 113].map((cx) => cloth(p, shoe(cx, 404, 424, 13.5), color, color, { gloss: true }) + `<ellipse cx="${cx - 5.4}" cy="415.4" rx="3.8" ry="1.9" transform="rotate(-22 ${cx - 5.4} 415.4)" fill="#ffffff" opacity=".5"/>` + line(`M ${cx - 12.4} 419.6 Q ${cx} 422.4 ${cx + 12.4} 419.6`, dark(color, 0.4), 1.4)).join("");
   }
-  function suit() {
-    const N = "#c9ced6", NL = dark(N, 0.45), arms = [A.armL, A.armR]; // 옅은 회색 양복
-    return `<path d="M 66 236 L 134 236 L 134 262 L 126 410 L 103 410 L 100 262 L 97 410 L 74 410 L 66 262 Z" fill="${N}" stroke="${NL}" stroke-width="2" stroke-linejoin="round"/>`
-      + adultShoes("#2b2b2b")
-      + arms.map((d) => `<path d="${d}" pathLength="100" stroke-dasharray="94 300" stroke="${NL}" stroke-width="28" fill="none"/><path d="${d}" pathLength="100" stroke-dasharray="92 300" stroke="${N}" stroke-width="24" fill="none"/>`).join("")
-      + sh(A.torso, "#ffffff", "#cfc7cc")
-      + sh("M 62 124 L 88 118 L 100 170 L 112 118 L 138 124 L 144 140 L 140 264 Q 100 272 60 264 L 56 140 Z", N, NL)
-      + sh("M 88 118 L 100 170 L 82 146 L 78 126 Z", "#aeb5c0", NL) + sh(mirror("M 88 118 L 100 170 L 82 146 L 78 126 Z"), "#aeb5c0", NL)
-      + sh("M 95 121 L 105 121 L 103 129 L 107 160 L 100 169 L 93 160 L 97 129 Z", "#1f2f5c", "#101b3d")
-      + `<path d="M 100 170 L 100 266" stroke="${NL}" stroke-width="1.6"/><circle cx="104" cy="192" r="2.4" fill="#8a93a1"/><circle cx="104" cy="214" r="2.4" fill="#8a93a1"/>`
-      + `<path d="M 118 148 L 130 148 L 127 142 L 122 145 Z" fill="#fff" stroke="#8a93a1" stroke-width="1"/>`;
+  function suit(p) {
+    const N = "#c9ced6", NL = dark(N, 0.45), o = { edge: NL }; // 옅은 회색 양복
+    const sleeve = "M 75 121.6 C 62.4 123 56 134 54 147 C 52 169 48 190 45.4 208 C 43.4 222 41 235 39.4 244 L 55 247.6 C 57.4 236 60 224 63 212 C 66.6 196 70 178 71.2 164 C 72.2 152 74.4 142 81 133 Z";
+    const lapel = "M 88 118 L 100 170 L 81.6 146.6 L 85.6 141.6 L 77.4 136.6 L 78 126 Z";
+    return cloth(p, "M 66 234 L 134 234 L 134 262 L 126 410 L 103 410 L 100 262 L 97 410 L 74 410 L 66 262 Z", N, N, o)
+      + both(glint("M 85.6 270 L 85.8 404", 0.42, 1.4) + crease("M 88.4 270 L 88.4 404", 0.18, 1.2) + crease("M 72 320 Q 82 326 94 321 M 74 392 Q 82 396 94 392", 0.16))
+      + adultShoes(p, "#2b2b2b")
+      + both(cloth(p, "M 40.6 238 L 56 241.6 L 54.6 249 L 39.2 245.4 Z", "#ffffff", "#ffffff") + cloth(p, sleeve.replace("39.4 244 L 55 247.6", "40.6 241 L 55.8 244.4"), N, N, o) + crease("M 53 184 Q 61 190 69 183 M 51 193 Q 57 196 65 192", 0.2) + glint("M 62 142 C 57 168 52 194 47.4 218", 0.45, 2.6) + button(46.4, 235.6, 1.5, "#8a93a1"))
+      + cloth(p, A.torso, "#ffffff", "#ffffff")
+      + cloth(p, "M 62 124 L 88 118 L 100 170 L 112 118 L 138 124 L 144 140 C 139.6 180 138 222 141 264 Q 100 272.6 59 264 C 62 222 60.4 180 56 140 Z", N, N, o)
+      + both(crease("M 66 160 Q 70 200 66.6 232 M 62 140 Q 70 150 80 150", 0.17, 1.8) + glint("M 74 164 C 76 196 74 230 76 262", 0.35, 3))
+      + both(cloth(p, lapel, "#aeb5c0", "#aeb5c0", o) + stitch("M 86.4 121.4 L 96 161", "#eef0f5", 0.9))
+      + cloth(p, "M 95 121 L 105 121 L 103 129 L 107 160 L 100 169.4 L 93 160 L 97 129 Z", "#1f2f5c", "#1f2f5c", { gloss: true, edge: "#101b3d" })
+      + line("M 96.4 139 L 103.8 135 M 95.8 149 L 105 143.6 M 95 158 L 105.8 151.6", "#7f93c8", 1.1, 0.75) + line("M 97 129 L 103 129", "#101b3d", 1)
+      + both(cloth(p, "M 88.6 116 L 100 123.6 L 93 132 L 85.4 119.6 Z", "#ffffff", "#ffffff"))
+      + line("M 100 170 L 100 267", NL, 1.4) + button(104.4, 192, 2.9, "#8a93a1") + button(104.4, 214, 2.9, "#8a93a1")
+      + both(stitch("M 66.4 232 L 86 234", NL, 0.8))
+      + path("M 117.6 148.4 L 131.4 148.4 L 129.4 140.6 L 125.4 145 L 122 141.4 Z", "#ffffff", ` stroke="#8a93a1" stroke-width=".9"`) + line("M 116.8 149 L 132 149", NL, 1.2);
   }
   function momDress(p) {
     const it = { color: "#9fd3f7", pattern: "flowers", pc: "#ffffff" };
-    const f = p.fill(it), L = dark(it.color);
-    return adultShoes("#f2c6a0")
-      + [A.armL, A.armR].map((d) => `<path d="${d}" pathLength="100" stroke-dasharray="32 300" stroke="${L}" stroke-width="26" fill="none"/><path d="${d}" pathLength="100" stroke-dasharray="30 300" stroke="${f}" stroke-width="22" fill="none"/>`).join("")
-      + sh("M 66 210 L 134 210 Q 150 270 160 322 Q 130 334 100 332 Q 70 334 40 322 Q 50 270 66 210 Z", f, L)
-      + sh("M 64 124 L 86 118 Q 100 134 114 118 L 136 124 L 142 140 L 136 214 L 64 214 L 58 140 Z", f, L)
-      + `<path d="M 64 206 L 136 206 L 136 216 L 64 216 Z" fill="#ffffff" stroke="${L}" stroke-width="1.6"/>` + bow(118, 211, "#ffffff", 0.7);
+    const f = p.fill(it), c = it.color;
+    const sleeve = "M 75 121.6 C 62.6 123 56.4 134 54.4 147 L 52.2 161.4 Q 60 167.6 70.6 164.4 L 71.6 152 C 72.8 144 75.4 139 81 133 Z";
+    return adultShoes(p, "#f2c6a0")
+      + both(cloth(p, sleeve, f, c) + stitch("M 53.8 159.4 Q 60.4 164.6 70 162", "#ffffff"))
+      + cloth(p, "M 66 208 L 134 208 C 143 244 151 284 160 322 Q 145.4 331.4 130 327 Q 115.4 334.4 100 330 Q 84.6 334.4 70 327 Q 54.6 331.4 40 322 C 49 284 57 244 66 208 Z", f, c, { gloss: true })
+      + skirtFolds(210, 330, 52) + stitch("M 43 316.6 Q 55.4 325 70 321.6 Q 84.6 329 100 324.4 Q 115.4 329 130 321.6 Q 144.6 325 157 316.6", "#ffffff")
+      + cloth(p, "M 86 118 Q 100 134.6 114 118 C 122 120 130 121 136 124 L 142 140 C 137 160 134.4 188 136 214 L 64 214 C 65.6 188 63 160 58 140 L 64 124 C 70 121 78 120 86 118 Z", f, c, { gloss: true })
+      + both(crease("M 66 150 Q 74 158 84 154 M 82 176 Q 85 192 82.6 206", 0.2) + glint("M 72 146 C 70 168 73 188 71.6 206", 0.35, 3))
+      + line("M 86 118.4 Q 100 135 114 118.4", "#ffffff", 2.4) + stitch("M 86.6 121.6 Q 100 138.6 113.4 121.6", "#ffffff")
+      + cloth(p, "M 64.4 204.6 Q 100 209 135.6 204.6 L 136 216.4 Q 100 221.4 64 216.4 Z", "#ffffff", "#ffffff", { gloss: true }) + bow(118, 212, "#ffffff", 0.78)
+      + [90, 95, 100, 105, 110].map((x, k) => `<circle cx="${x}" cy="${[127.6, 131.4, 132.8, 131.4, 127.6][k]}" r="2" fill="#ffffff" stroke="#b9cfe2" stroke-width=".7"/>`).join("");
   }
   function family(who, opts = {}) {
     if (who === "twin") {
       return figure({ hair: "boy", hairColor: "black", top: ROBOT_JUMPER, bottom: TWIN_PANTS, shoes: TWIN_SHOES }, { cls: opts.cls || "doll", label: opts.label, viewBox: opts.viewBox });
     }
     const p = new Paint();
-    let s = adultBody();
-    if (who === "dad") s += suit();
+    let s = (who === "mom" ? lock(p, ADULT_HAIR.momBack, ADULT_COLOR.mom) : "") + adultBody(p);
+    if (who === "dad") s += suit(p);
     else s += momDress(p);
-    s += adultHands() + adultHead(who);
+    s += adultHands(p) + adultHead(p, who);
     return wrap(p, s, opts.viewBox || "0 -10 200 450", { cls: opts.cls || "doll", label: opts.label });
   }
   // 키를 맞춰 세울 때 쓰는 몸 크기 (그림 단위). 발바닥이 그림 아래 끝에 오도록 자른 viewBox,
@@ -701,7 +1058,7 @@
   function giftThumb(g) {
     if (g.who === "twin") return thumb(ROBOT_JUMPER);
     const p = new Paint();
-    const s = g.who === "dad" ? suit() : momDress(p);
+    const s = g.who === "dad" ? suit(p) : momDress(p);
     return wrap(p, s, g.who === "dad" ? "30 110 140 210" : "26 110 148 230", { cls: "thumb" });
   }
 
