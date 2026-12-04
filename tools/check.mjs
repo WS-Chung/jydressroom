@@ -2,13 +2,12 @@
 // 6가지 화면 크기에서 디자인 규칙이 지켜지는지 보고, 화면을 캡처해요.
 // 사용법: node tools/check.mjs        (사이트 폴더 어디서 실행해도 됨. index.html이 있는 폴더를 찾아 올라감)
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
-const PORT = 9351;
 let root = resolve(import.meta.dirname);
 while (!existsSync(join(root, "index.html")) && dirname(root) !== root) root = dirname(root);
 const shots = join(import.meta.dirname, "work", "shots");
@@ -16,7 +15,8 @@ mkdirSync(shots, { recursive: true });
 const indexUrl = pathToFileURL(join(root, "index.html")).href;
 const profile = mkdtempSync(join(tmpdir(), "dress-check-"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const edge = spawn(EDGE, ["--headless=new", "--disable-gpu", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
+// 브라우저가 고른 빈 포트를 써요. (번호를 정해 두면 이전 검사에서 남은 브라우저에 연결되어 옛 화면을 검사할 수 있어요)
+const edge = spawn(EDGE, ["--headless=new", "--disable-gpu", "--remote-debugging-port=0", "--edge-skip-compat-layer-relaunch", `--user-data-dir=${profile}`,
   "--autoplay-policy=no-user-gesture-required", "--mute-audio", "about:blank"], { stdio: "ignore" });
 
 let ws, seq = 0;
@@ -52,8 +52,11 @@ const BALANCE_JS = `[...document.querySelectorAll('.menu-grid')].flatMap((g) => 
 
 try {
   let target;
-  for (let i = 0; i < 40 && !target; i++) {
-    try { target = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((t) => t.type === "page"); } catch { /* 대기 */ }
+  for (let i = 0; i < 80 && !target; i++) {
+    try {
+      const port = +readFileSync(join(profile, "DevToolsActivePort"), "utf-8").split("\n")[0];
+      target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "page");
+    } catch { /* 대기 */ }
     if (!target) await sleep(250);
   }
   ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -144,6 +147,17 @@ try {
     return { n: all.length, bad, lost, shade: d.includes('linearGradient') && d.includes('radialGradient'), blink: [d, ...['dad', 'mom', 'twin'].map((w) => Doll.family(w))].every((s) => s.includes('doll-eyes')) };
   })()`);
   check("그림: 모든 옷·머리 색·가족이 깨짐 없이 그려지고 명암(그라데이션)·눈 깜빡임이 있음", art.bad === 0 && art.lost === 0 && art.shade && art.blink, JSON.stringify(art));
+  // 나들이에서 키를 맞출 때 쓰는 몸 크기(Doll.BODY)의 머리 꼭대기·발바닥이 실제 그림과 맞는지 (머리 크기·다리 길이를 바꾸면 같이 고쳐야 해요)
+  const fit = await evaluate(`(() => {
+    const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:800px;opacity:0;pointer-events:none'; document.body.appendChild(box);
+    const edge = (html, sel, side) => { box.innerHTML = html; const svg = box.firstElementChild; svg.style.cssText = 'width:400px;height:800px'; const inv = svg.getScreenCTM().inverse();
+      const ys = [...svg.querySelectorAll(sel)].map((e) => { const r = e.getBoundingClientRect(); return new DOMPoint(r.left, side === 'top' ? r.top : r.bottom).matrixTransform(inv).y; });
+      return Math.round(side === 'top' ? Math.min(...ys) : Math.max(...ys)); };
+    const kid = Doll.figure({ dress: 'base-dress', shoes: 'base-shoes', hair: 'long' });
+    const o = { kidTop: edge(kid, '.lay-head path', 'top'), kidFeet: edge(kid, 'path', 'bottom'), dadTop: edge(Doll.family('dad'), '.lay-head path', 'top'), momTop: edge(Doll.family('mom'), '.lay-head path', 'top'), B: Doll.BODY };
+    box.remove(); return o; })()`);
+  check("키 맞춤 값(Doll.BODY)이 그림과 맞음: 아이·아빠·엄마 머리 꼭대기, 아이 발바닥", Math.abs(fit.kidTop - fit.B.kid.top) <= 4 && Math.abs(fit.kidFeet - fit.B.kid.feet) <= 4
+    && Math.abs(fit.dadTop - fit.B.adult.top) <= 5 && Math.abs(fit.momTop - fit.B.adult.top) <= 5, JSON.stringify({ ...fit, B: undefined }));
   await click(`.tab[data-tab="dress"]`, 300);
 
   // 진짜 캐릭터 그림(PNG)을 넣었을 때: 그려 둔 칸·거울의 캐릭터 무늬 자리가 그 그림으로 바뀌는지 (시험용 그림으로 흉내)
@@ -462,7 +476,7 @@ try {
   console.log(results.join("\n"));
   const fail = results.filter((r) => !r.startsWith("PASS")).length;
   console.log(`\n${results.length - fail} / ${results.length} 통과`);
-  try { ws?.close(); } catch { /* 무시 */ }
+  try { if (ws) await Promise.race([send("Browser.close"), sleep(2000)]); ws?.close(); } catch { /* 무시 */ } // 브라우저까지 닫아 남지 않게
   edge.kill();
   await sleep(800);
   try { rmSync(profile, { recursive: true, force: true }); } catch { /* 무시 */ }
