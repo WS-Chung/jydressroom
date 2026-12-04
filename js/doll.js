@@ -3,7 +3,7 @@
   - 정연이 한 사람을 같은 자리(viewBox 0 -20 200 400)에 겹겹이 그려서, 옷을 고르면 그 위에 '입혀져요'
     겹 순서: 뒷머리 → 몸 → (속옷) → 신발 → 바지·치마 → 윗옷 → 원피스 → 손 → 얼굴 → 앞머리 → 모자
   - 화풍: 2D 옷 입히기 놀이 일러스트 (뽀얀 살, 가는 갈색 테두리, 크고 반짝이는 눈, 윤기 줄이 흐르는 풍성한 머리, 긴 다리)
-    여자: 볼이 통통한 계란형 얼굴 + 둥근 작은 턱, 파란 눈, 윤기 나는 분홍 입술, 큰 분홍 볼. 남자: 조금 긴 얼굴, 날렵한 청회색 눈, 갈래 머리
+    얼굴형은 가족 모두 갸름한 같은 모양(턱 끝은 둥글게). 여자: 파란 눈, 윤기 나는 분홍 입술, 큰 분홍 볼. 남자: 날렵한 청회색 눈, 갈래 머리
     어른은 아이와 같은 머리 그림을 쓰고 눈 크기·입술 색·키만 달라요. 머리는 HEAD_T로 작게, 다리는 LEG_EXT·LEG_K로 길게
     · 모든 옷감은 cloth()로 그려요: 바탕(색·무늬) → 둥근 입체 명암 → (비단 광택·뜨개 결) → 같은 색의 진한 테두리
     · 그림자는 검정 대신 자줏빛(SHADE)을 옅게 얹어서 색이 탁해지지 않게
@@ -228,25 +228,24 @@
   const HEAD_T = "translate(100 126) scale(.72) translate(-100 -126)"; // 머리(얼굴·머리카락·모자)는 턱을 기준으로 작게
   const NECK = "M 94.6 114 L 105.4 114 L 106.4 137.4 Q 100 143.6 93.6 137.4 Z";
   const TORSO = "M 91 136.4 C 85 139.4 78 139 74 143 L 71 152 L 75.6 176 C 77.8 188 76 192 76 200 L 74 228 L 126 228 L 124 200 C 124 192 122.2 188 124.4 176 L 129 152 L 126 143 C 122 139 115 139.4 109 136.4 Z";
-  const ARM = "M 83 141 C 75.4 142 72 150 70.6 160 C 69 172 66.4 183 64 192 C 62.4 197 61 201 60.4 207 C 59.4 215 58.4 222 58 228.4 L 63.6 229.6 C 64.8 222 66.4 214 68 207 C 68.8 201 69.8 196 71.4 191.6 C 74 183 75.6 176 76.4 169 C 78 160 80.8 154 85.4 150 Z";
+  const ARM = "M 84 140 C 75 141 70.2 150 68.8 160 C 67 172 64.4 183 62.2 192 C 60.6 197 59.4 201 58.8 207 C 57.8 215 56.8 222 56.4 228.2 L 64.8 230 C 66.2 222 68 214 69.6 207 C 70.6 201 71.8 196 73.2 191.8 C 75.8 183 77.4 176 78.4 169 C 80 160 82.6 154 87 151 Z";
   // 가는 손가락이 보이는 손 (왼손)
   const HAND = "M 58 227.8 C 56.4 232.4 55 237.6 54.8 244 C 54.8 246.2 56.8 246.4 57 244.4 L 57.6 240.4 C 57.4 244.6 57.2 249 57.6 250.6 C 58.2 252.4 60 252 60 250 L 60.4 242 C 60.6 247 60.8 250.6 61.8 251.4 C 63 252 64 250.8 63.8 249.2 L 63.4 242 C 64 244.8 64.8 247.6 65.8 248 C 67 248.2 67.4 246.8 67 245.2 L 65.6 239.6 C 66.6 241 67.8 241.6 68.6 241 C 69.4 240.2 69 238.8 68.4 237.6 C 67 234.6 65.4 231.6 63.8 229.4 Z";
-  const LEG = "M 80.4 222 C 80.2 248 82.2 270 84.6 288 C 84.4 292 83.8 296 83.6 300 C 83 316 84.8 340 86.6 363 L 93.4 363 C 94.8 340 96.2 320 95.8 302 C 95.8 296 95.2 292 95.8 288 C 97.2 272 98.8 248 99 222 Z";
-  const FOOT = "M 86.4 360 C 84 366 83.6 372.6 88 375.2 C 91.6 377.2 96 375.6 96.4 371 C 96.6 367 95.2 363 93.8 360 Z";
+  const LEG = "M 75 222 C 74 246 76.4 268 81.2 288 C 80.8 292 79.8 296 79.6 302 C 78.8 318 81.6 340 84.6 363 L 95 363 C 96.2 340 98 322 97.8 304 C 97.6 296 97 292 97.6 288 C 99.2 272 100 248 100 222 Z";
+  const FOOT = "M 84.6 360 C 82 366 81.6 373 87 375.8 C 92 378 98 376 98.2 371 C 98.4 367 97 363 95 360 Z";
   const limb = (p, d) => path(d, p.limb()) + line(d, SKIN_L, 0.95, 0.9);
   function bodyBack(p) {
-    const leg = limb(p, FOOT) + limb(p, LEG) + `<ellipse cx="90" cy="291" rx="3" ry="4.4" fill="#ffffff" opacity=".4"/>` + line("M 87.2 296.4 Q 90.2 298.4 92.8 296.2", SKIN_D, 0.8, 0.45)
-      + glint("M 87 306 C 87 322 88 340 89 354", 0.35, 1.8);
-    const arm = limb(p, ARM) + line("M 65.6 192 Q 67.8 193.2 69.8 192.4", SKIN_D, 0.75, 0.45) + glint("M 73.4 160 C 71.6 172 68.4 186 65.6 196", 0.35, 1.7);
+    const leg = limb(p, FOOT) + limb(p, LEG) + `<ellipse cx="89.6" cy="290.6" rx="4.4" ry="5.4" fill="#ffffff" opacity=".38"/>` + line("M 85.2 297 Q 89.8 299.8 94.2 296.8", SKIN_D, 0.85, 0.45)
+      + glint("M 85 306 C 84.6 322 86.6 340 88.4 354", 0.34, 2.8);
+    const arm = limb(p, ARM) + line("M 64.4 192 Q 67.6 194 70.8 192.8", SKIN_D, 0.8, 0.45) + glint("M 73.6 158 C 71.2 172 67.2 186 63.8 198", 0.34, 2.6);
     return legStretch(both(leg)) + both(arm) + limb(p, TORSO) + limb(p, NECK)
       + path("M 94.4 120 Q 100 133.6 105.6 120 L 105.8 130 Q 100 138.4 94.2 130 Z", "#d9795f", ` opacity=".24"`); // 턱 밑 그림자
   }
-  const hands = (p) => both(`<g transform="translate(61 229) scale(.92) translate(-61 -229)">${limb(p, HAND)}${line("M 57.6 240.4 L 58 235.6 M 60.4 242 L 60.6 236.4 M 63.4 242 L 63 237", SKIN_D, 0.55, 0.5)}</g>`);
+  const hands = (p) => both(`<g transform="translate(60.6 229) scale(1.28 1.06) translate(-60.9 -229)">${limb(p, HAND)}${line("M 57.6 240.4 L 58 235.6 M 60.4 242 L 60.6 236.4 M 63.4 242 L 63 237", SKIN_D, 0.55, 0.5)}</g>`);
 
   // ───────── 얼굴 ─────────
-  // 여자: 볼이 통통한 부드러운 계란형 + 둥근 작은 턱. 남자: 조금 길고 갸름하게 (턱 끝은 둥글게)
-  const FACE = "M 100 36 C 128 36 145.4 56 145.4 84 C 145.4 100 142.8 110.8 133.8 119.2 C 124.2 128.2 113 132 100 132 C 87 132 75.8 128.2 66.2 119.2 C 57.2 110.8 54.6 100 54.6 84 C 54.6 56 72 36 100 36 Z";
-  const FACE_M = "M 100 36 C 126 36 141.8 55 141.8 82 C 141.8 98 139 109.4 131 119.2 C 121.8 129.8 111 135.8 100 135.8 C 89 135.8 78.2 129.8 69 119.2 C 61 109.4 58.2 98 58.2 82 C 58.2 55 74 36 100 36 Z";
+  // 가족 모두 갸름한 같은 얼굴형 (턱 끝은 둥글게). 남녀·어른은 눈·눈썹·입으로 구분해요
+  const FACE = "M 100 36 C 126 36 141.8 55 141.8 82 C 141.8 98 139 109.4 131 119.2 C 121.8 129.8 111 135.8 100 135.8 C 89 135.8 78.2 129.8 69 119.2 C 61 109.4 58.2 98 58.2 82 C 58.2 55 74 36 100 36 Z";
   const EAR = "M 58.4 86.4 C 52.4 83.4 49 89 50.2 95.2 C 51.6 101.2 56.2 103.8 60.2 100.6 Z";
   // 눈 모양 (가운데 0,0). 여자는 크고 둥근 아몬드, 남자는 날렵하게
   const EYE = "M -10.2 -.6 C -8 -7 -2.8 -9 2.2 -8.4 C 7 -7.8 10 -4.2 10.2 .6 C 9.6 6 5.6 8.8 .2 8.8 C -5.4 8.8 -9.2 5.2 -10.2 -.6 Z";
@@ -291,14 +290,13 @@
     + path("M 95.6 120 Q 100.4 123.8 105 119.4 Q 100.4 121.2 95.6 120 Z", "#e19c88", ` opacity=".85"`) + `<ellipse cx="101.4" cy="121" rx="1.8" ry=".6" fill="#ffffff" opacity=".6"/>`;
   // adult: 어른은 아이와 같은 얼굴에서 눈을 조금 작게, 눈썹·입술을 조금 또렷하게
   function head(p, hairCol, boy, adult) {
-    const face = boy ? FACE_M : FACE;
-    const dx = boy ? 19.6 : 21.2, ey = boy ? 95 : 96;
+    const dx = boy ? 19.6 : 20.2, ey = boy ? 95 : 96;
     return both(path(EAR, p.face()) + line(EAR, SKIN_L, 0.95, 0.9) + line("M 57.6 90 C 54 89.8 54.2 95 57 97", SKIN_D, 0.95, 0.75))
-      + path(face, p.face()) + line(face, SKIN_L, 1)
-      + path(boy ? "M 59 96 C 63 116 82 133.6 100 135.4 C 118 133.6 137 116 141 96 C 135 113 118 129.4 100 130.6 C 82 129.4 65 113 59 96 Z" : "M 57 96 C 61 114 80 130 100 132.2 C 120 130 139 114 143 96 C 137 112 119 126.6 100 127.6 C 81 126.6 63 112 57 96 Z", "#e8937c", ` opacity="${boy ? 0.2 : 0.14}"`) // 부드러운 턱선 명암
+      + path(FACE, p.face()) + line(FACE, SKIN_L, 1)
+      + path("M 59 96 C 63 116 82 133.6 100 135.4 C 118 133.6 137 116 141 96 C 135 113 118 129.4 100 130.6 C 82 129.4 65 113 59 96 Z", "#e8937c", ` opacity="${boy ? 0.2 : 0.16}"`) // 부드러운 턱선 명암
       + (boy
         ? both(`<ellipse cx="70.6" cy="107" rx="9.4" ry="5.6" fill="${p.blush()}" opacity=".24"/>`)
-        : both(`<ellipse cx="69.2" cy="109.2" rx="12.2" ry="7.6" fill="${p.blush()}" opacity="${adult ? 0.75 : 1}"/>` + line("M 64.2 108.4 L 66.8 106.2 M 68.4 108.8 L 71 106.6", "#ffffff", 0.9, adult ? 0.45 : 0.8)))
+        : both(`<ellipse cx="71.4" cy="108.6" rx="11" ry="7.2" fill="${p.blush()}" opacity="${adult ? 0.75 : 1}"/>` + line("M 66.4 108 L 69 105.8 M 70.6 108.4 L 73.2 106.2", "#ffffff", 0.9, adult ? 0.45 : 0.8)))
       + eyes(p, f1(100 - dx), f1(100 + dx), ey - (adult ? 0.8 : 0), adult ? 0.9 : 1, boy)
       + (boy ? both(path(BROW_M, dark(hairCol, 0.22))) : both(line(adult ? "M 69 78.4 C 73.4 74.6 81 73.6 89 76.8" : "M 68.6 78.2 C 73 74.8 80.4 73.8 88 76.6", browColor(hairCol), adult ? 1.5 : 1.25, 0.9)))
       + (boy ? NOSE_M + MOUTH_M : NOSE + `<g transform="translate(100 117) scale(.9) translate(-100 -117)">${adult ? lips("#d94b78", "#e86692", "#a4345c") : lips("#ee6c9d", "#f788b3", "#bb446e")}</g>`);
@@ -546,7 +544,7 @@
     longskirt: "M 77 198 L 123 198 C 134 243 144 294 150.4 334 Q 137.6 343 125 338.4 Q 112.6 345 100 340.4 Q 87.4 345 75 338.4 Q 62.4 343 49.6 334 C 56 294 66 243 77 198 Z",
     pants: "M 74.8 198 L 125.2 198 C 128 209 128.8 220 128 232 L 121.4 356 L 103.4 356 L 101 247 Q 100 240 99 247 L 96.6 356 L 78.6 356 L 72 232 C 71.2 220 72 209 74.8 198 Z",
     shorts: "M 74.8 198 L 125.2 198 C 128 209 129.4 220 129.4 232 L 131 257 Q 117 261.4 102.8 259.4 L 100.6 241 Q 100 238.4 99.4 241 L 97.2 259.4 Q 83 261.4 69 257 L 70.6 232 C 70.6 220 72 209 74.8 198 Z",
-    leggings: "M 76.4 198 L 123.6 198 C 125 208 125 218 123.8 230 C 121.6 266 118.4 312 116.6 358 L 105 358 C 103.4 318 101.8 276 100.6 242 Q 100 238 99.4 242 C 98.2 276 96.6 318 95 358 L 83.4 358 C 81.6 312 78.4 266 76.2 230 C 75 218 75 208 76.4 198 Z",
+    leggings: "M 75.4 198 L 124.6 198 C 126.4 208 127 220 126.8 232 C 126.2 262 118.8 278 120.4 296 C 122.6 316 119.6 336 117 358 L 103.2 358 C 101.6 336 99.8 312 100.2 294 C 100.6 278 100.4 258 100.6 242 Q 100 238 99.4 242 C 99.6 258 99.4 278 99.8 294 C 100.2 312 98.4 336 96.8 358 L 83 358 C 80.4 336 77.4 316 79.6 296 C 81.2 278 73.8 262 73.2 232 C 73 220 73.6 208 75.4 198 Z",
   };
   function drawBottom(it, p) {
     const f = p.fill(it), L = edge(it.color);
@@ -580,7 +578,7 @@
           + band() + button(100, 202.6, 2.4, "#ffd54f");
         break;
       case "leggings":
-        o += cloth(p, BOT.leggings, f, it.color, { gloss: true }) + legShade() + both(glint("M 81.4 216 C 82 262 86 312 86.8 352", 0.34, 1.6) + line("M 83.6 352.4 L 94.8 352.4", L, 1)) + band();
+        o += cloth(p, BOT.leggings, f, it.color, { gloss: true }) + legShade() + both(glint("M 81.4 216 C 82 262 86 312 86.8 352", 0.34, 1.6) + line("M 83.4 352.4 L 96.4 352.4", L, 1)) + band();
         break;
       case "jeans":
         o += cloth(p, BOT.pants, f, it.color) + legShade()
@@ -992,7 +990,7 @@
   function hairThumb(id, colorId) {
     const p = new Paint();
     const col = hairColor(colorId);
-    const s = hairBack(p, id, col, false) + limb(p, "M 94.6 114 L 105.4 114 L 106 134 Q 100 138.6 94 134 Z") + head(p, col, id === "boy") + hairFront(p, id, col, false);
+    const s = hairBack(p, id, col, false) + limb(p, "M 94.6 114 L 105.4 114 L 106 140 Q 100 144.4 94 140 Z") + head(p, col, id === "boy") + hairFront(p, id, col, false);
     return wrap(p, s, "4 -8 192 244", { cls: "thumb" });
   }
 
@@ -1007,19 +1005,21 @@
     torso: "M 90 119 C 80 122 70 121.6 64 126 L 58 142 L 66 190 L 64 240 L 136 240 L 134 190 L 142 142 L 136 126 C 130 121.6 120 122 110 119 Z",
     arm: "M 72 123.6 C 62 126 58.6 136 56.8 148 C 54.6 170 51 190 48.8 208 C 47 222 45 236 43.6 247 L 52.4 249 C 54.4 236 57 224 59.6 212 C 63 196 66 178 67.2 164 C 68.2 152 70.2 142 75.4 136 Z",
     leg: "M 68 232 C 68.4 268 71 296 73.6 318 C 72.4 338 74.4 374 78.4 410 L 93.8 410 C 95.8 376 98 346 97 322 C 98.8 296 99.6 266 99.6 232 Z",
+    momLeg: "M 74 232 C 74.4 262 77 296 79 318 C 77.2 334 78.4 372 82 410 L 90.4 410 C 92.4 376 95.2 346 94 322 C 95.4 296 96.4 266 96.4 232 Z", // 엄마: 가늘게, 발목은 더 가늘게
   };
   // 어른 머리는 아이와 같은 그림(head·머리 모양)을 어른 자리로 옮겨요. 머리 색·모양과 크기만 달라요
   const ADULT = {
     dad: { hair: "boy", color: "#4b2e1f", head: 0.68, slim: 0.92 },
     mom: { hair: "wavy", color: "#7a4a2e", head: 0.7, slim: 0.95 },
   };
-  function adultBody(p) {
-    return both(limb(p, A.leg) + line("M 79 320 Q 85 322.6 91 320", SKIN_D, 1, 0.45)) + both(limb(p, A.arm)) + limb(p, A.torso) + limb(p, A.neck)
+  function adultBody(p, who) {
+    const mom = who === "mom";
+    return both(limb(p, mom ? A.momLeg : A.leg) + line(mom ? "M 81.4 320 Q 86 322 91.4 320" : "M 79 320 Q 85 322.6 91 320", SKIN_D, 1, 0.45)) + both(limb(p, A.arm)) + limb(p, A.torso) + limb(p, A.neck)
       + path("M 93.2 96 Q 100 112 106.8 96 L 107.2 108 Q 100 117 92.8 108 Z", "#d9795f", ` opacity=".24"`);
   }
   const adultHands = (p) => both(`<g transform="translate(-13.2 18.6)">${limb(p, HAND)}${line("M 57.6 240.4 L 58 235.6 M 60.4 242 L 60.6 236.4 M 63.4 242 L 63 237", SKIN_D, 0.55, 0.5)}</g>`);
-  function adultShoes(p, color) {
-    return [87, 113].map((cx) => cloth(p, shoe(cx, 404, 424, 13.5), color, color, { gloss: true }) + `<ellipse cx="${cx - 5.4}" cy="415.4" rx="3.8" ry="1.9" transform="rotate(-22 ${cx - 5.4} 415.4)" fill="#ffffff" opacity=".5"/>` + line(`M ${cx - 12.4} 419.6 Q ${cx} 422.4 ${cx + 12.4} 419.6`, dark(color, 0.4), 1.4)).join("");
+  function adultShoes(p, color, half = 13.5) {
+    return [87, 113].map((cx) => cloth(p, shoe(cx, 404, 424, half), color, color, { gloss: true }) + `<ellipse cx="${cx - 5.4}" cy="415.4" rx="3.8" ry="1.9" transform="rotate(-22 ${cx - 5.4} 415.4)" fill="#ffffff" opacity=".5"/>` + line(`M ${f1(cx - half + 1.1)} 419.6 Q ${cx} 422.4 ${f1(cx + half - 1.1)} 419.6`, dark(color, 0.4), 1.4)).join("");
   }
   function suit(p) {
     const N = "#c9ced6", NL = dark(N, 0.45), o = { edge: NL }; // 옅은 회색 양복
@@ -1044,7 +1044,7 @@
     const it = { color: "#9fd3f7", pattern: "flowers", pc: "#ffffff" };
     const f = p.fill(it), c = it.color;
     const sleeve = "M 75 121.6 C 62.6 123 56.4 134 54.4 147 L 52.2 161.4 Q 60 167.6 70.6 164.4 L 71.6 152 C 72.8 144 75.4 139 81 133 Z";
-    return adultShoes(p, "#f2c6a0")
+    return adultShoes(p, "#f2c6a0", 10.4) // 가는 발목에 맞는 갸름한 구두
       + both(cloth(p, sleeve, f, c) + stitch("M 53.8 159.4 Q 60.4 164.6 70 162", "#ffffff"))
       + cloth(p, "M 66 208 L 134 208 C 143 244 151 284 160 322 Q 145.4 331.4 130 327 Q 115.4 334.4 100 330 Q 84.6 334.4 70 327 Q 54.6 331.4 40 322 C 49 284 57 244 66 208 Z", f, c, { gloss: true })
       + skirtFolds(210, 330, 52) + stitch("M 43 316.6 Q 55.4 325 70 321.6 Q 84.6 329 100 324.4 Q 115.4 329 130 321.6 Q 144.6 325 157 316.6", "#ffffff")
@@ -1060,18 +1060,18 @@
     }
     const p = new Paint();
     const a = ADULT[who], boy = who === "dad";
-    const headPart = (inner) => `<g class="lay-head" transform="translate(100 104) scale(${a.head}) translate(-100 -132)">${inner}</g>`; // 턱 끝(132)을 어른 턱 자리(104)에
+    const headPart = (inner) => `<g class="lay-head" transform="translate(100 104) scale(${a.head}) translate(-100 -134)">${inner}</g>`; // 턱 끝 가까이(134)를 어른 턱 자리(104)에
     const slim = (inner) => `<g transform="translate(100 0) scale(${a.slim} 1) translate(-100 0)">${inner}</g>`; // 마르고 길게
     const s = headPart(hairBack(p, a.hair, a.color, false))
-      + slim(adultBody(p) + (boy ? suit(p) : momDress(p)) + adultHands(p))
-      + headPart(head(p, a.color, boy, true) + hairFront(p, a.hair, a.color, false) + (boy ? "" : both(button(55.6, 104, 3.6) + twinkle(52.4, 99.6, 2.6))));
+      + slim(adultBody(p, who) + (boy ? suit(p) : momDress(p)) + adultHands(p))
+      + headPart(head(p, a.color, boy, true) + hairFront(p, a.hair, a.color, false) + (boy ? "" : both(button(58.4, 104, 3.6) + twinkle(55.2, 99.6, 2.6))));
     return wrap(p, s, opts.viewBox || "0 -10 200 450", { cls: opts.cls || "doll", label: opts.label });
   }
   // 키를 맞춰 세울 때 쓰는 몸 크기 (그림 단위). 발바닥이 그림 아래 끝에 오도록 자른 viewBox,
   // top = 머리 꼭대기, feet = 신발 바닥
   const BODY = {
     kid: { viewBox: "0 -20 200 426", w: 200, h: 426, top: 53, feet: 405 },
-    adult: { viewBox: "0 -10 200 435", w: 200, h: 435, top: 28, feet: 424 },
+    adult: { viewBox: "0 -10 200 435", w: 200, h: 435, top: 26, feet: 424 },
   };
   function giftThumb(g) {
     if (g.who === "twin") return thumb(ROBOT_JUMPER);
