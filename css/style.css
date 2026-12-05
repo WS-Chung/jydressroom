@@ -650,7 +650,7 @@ body[data-view="shop"] main, body[data-view="room"] main { padding-bottom: 14px;
   display: flex; justify-content: center; align-items: flex-end;
 }
 /* 사람 크기는 JS가 키(cm)에 맞춰 inline으로 정해요 (--u = 1cm 길이, js/app.js viewScene) */
-.person { flex: none; }
+.person { flex: none; position: relative; } /* z-index로 아이들이 어른 앞에 */
 .person .doll { width: 100%; height: 100%; }
 .person.me { animation: hop 1.8s ease-in-out infinite; }
 @keyframes hop { 0%, 60%, 100% { transform: none; } 75% { transform: translateY(-4%); } }
@@ -670,17 +670,9 @@ body[data-view="shop"] main, body[data-view="room"] main { padding-bottom: 14px;
   .finale-side { flex: 1; min-width: 0; }
 }
 /* 배경 그림 속 움직임 */
-.em { font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
 .scene-word { font-family: "Jua", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
 .scene-bg .float { transform-box: fill-box; transform-origin: center; animation: bob 3s ease-in-out infinite; }
 .scene-bg .late { animation-delay: -1.4s; }
-.scene-bg .fly { transform-box: fill-box; animation: fly 6s ease-in-out infinite; }
-.scene-bg .swing { animation: swing 2.4s ease-in-out infinite; }
-.scene-bg .swing.late { animation-delay: -1.2s; }
-.scene-bg .spin-slow { animation: spin 40s linear infinite; }
-@keyframes fly { 50% { transform: translate(40px, -10px); } }
-@keyframes swing { 0%, 100% { transform: rotate(9deg); } 50% { transform: rotate(-9deg); } }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ── 사진: 우리 집 액자 · 냉장고 (나들이에서 📸 사진 찍기) ──
    찰칵 → 가운데에 사진이 나와서 하얗다가 천천히 보이고(develop) → 첫 사진은 벽의 금색 액자로, 그다음은 냉장고로 날아가

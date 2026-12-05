@@ -340,6 +340,17 @@ try {
       return p.offsetTop + p.offsetHeight * (1 - (b.h - (b.feet - Number(b.viewBox.split(' ')[1]))) / b.h); }); // 콩콩 뛰는 움직임은 빼고 발바닥 위치
     return { ok: Object.keys(body).every((w) => Math.abs((body[w] / body.me) / (cm[w] / cm.me) - 1) < 0.03), px: Object.fromEntries(Object.entries(body).map(([k, v]) => [k, Math.round(v)])), feet: feet.map(Math.round), sameFloor: Math.max(...feet) - Math.min(...feet) <= 2 }; })()`);
   check("나들이: 키 비율 아빠 180 · 엄마 160 · 정우 120 · 정연 110, 발이 같은 땅에", tallRatio.ok && tallRatio.sameFloor, JSON.stringify(tallRatio));
+  // 가족사진: 이웃한 두 사람의 몸(그림에 칠해진 부분)이 붙거나 살짝 겹쳐요. 아이들은 어른 앞에
+  const close = await evaluate(`(() => { const ps = [...document.querySelectorAll('.scene-people .person')];
+    const body = ps.map((p) => { const r = [...p.querySelectorAll('.lay-bottom path, .lay-dress path, .lay-top path, svg > g path, svg > path')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height); return { who: p.dataset.who, l: Math.min(...r.map((b) => b.left)), r: Math.max(...r.map((b) => b.right)), z: +getComputedStyle(p).zIndex }; });
+    const h = document.querySelector('.scene').getBoundingClientRect().height;
+    return { gaps: body.slice(1).map((b, k) => +((b.l - body[k].r) / h).toFixed(3)), z: Object.fromEntries(body.map((b) => [b.who, b.z])) }; })()`);
+  check("가족사진: 네 사람이 틈 없이 붙어 서고, 아이들이 어른 앞에", close.gaps.length === 3 && close.gaps.every((g) => g <= 0.005 && g > -0.14) && close.z.me > close.z.dad && close.z.twin > close.z.mom && close.z.me > close.z.twin, JSON.stringify(close));
+  const bgs = await evaluate(`Scenes.ids.map((id) => ({ id, ok: !/NaN|undefined/.test(Scenes.svg(id)), n: Scenes.svg(id).length }))`);
+  const signs = await evaluate(`[['school', '만리 어린이집'], ['kidscafe', '노리몽땅'], ['party', '생일 축하해요']].every(([id, w]) => Scenes.svg(id).includes('>' + w + '</text>')) && MENUS.find((m) => m.id === 'kidscafe').title === '노리몽땅 가기' && !JSON.stringify(MENUS).includes('키즈카페 가기')`);
+  check("나들이 배경 7곳이 깨짐 없이 그려짐 (사진을 옮겨 그린 그림, 간판: 만리 어린이집 · 노리몽땅 · 생일 축하해요, 키즈카페 이름은 노리몽땅)", bgs.length === 7 && bgs.every((b) => b.ok && b.n > 15000) && signs, bgs.map((b) => `${b.id} ${Math.round(b.n / 1000)}k`).join(", "));
+  await shot("flow_family_school");
+
   const s0 = await evaluate(`SiteSound.played()`);
   await click("#photo", 300);
   check("사진 찍기: 찰칵 + 번쩍", (await evaluate(`SiteSound.played()`)) === s0 + 1 && (await evaluate(`document.querySelector('#flash').classList.contains('on')`)));
@@ -447,7 +458,7 @@ try {
   await shot("flow_parent");
 
   // ───────── 2) 6가지 화면 크기 ─────────
-  const VIEWS = [["#/", "home"], ["#/story", "story"], ["#/shop", "shop"], ["#/room", "room"], ["#/go", "go"], ["#/go/party", "party"], ["#/parent", "parent"], ["#/guide/yellow", "guide"]];
+  const VIEWS = [["#/", "home"], ["#/story", "story"], ["#/shop", "shop"], ["#/room", "room"], ["#/go", "go"], ["#/go/school", "school"], ["#/go/kidscafe", "kidscafe"], ["#/go/party", "party"], ["#/parent", "parent"], ["#/guide/yellow", "guide"]];
   for (const [w, h] of [[390, 844], [844, 390], [768, 1024], [1024, 768], [1280, 800], [1920, 1080]]) {
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w < 800 || h < 500 });
     const over = [];
@@ -493,6 +504,15 @@ try {
         const perRow = w <= 520 ? 1 : w <= 900 ? 2 : 4;
         check(`${w}x${h} 어디 갈까요?: 카드 줄마다 가운데 정렬, 한 줄 최대 ${perRow}장`, rows.every((r) => r.diff < 2) && rows[0].cards === perRow && rows.every((r) => r.cards <= perRow),
           rows.map((r) => `${r.cards}장(${r.diff.toFixed(1)})`).join(", "));
+      }
+      const SIGN = { school: "만리 어린이집", kidscafe: "노리몽땅", party: "생일 축하해요" }[name];
+      if (SIGN) {
+        // 간판 글씨: 장면 위쪽에, 잘리지 않고, 사람(머리)에 가려지지 않게
+        const sg = await evaluate(`(async () => { await document.fonts.ready; const s = document.querySelector('.scene').getBoundingClientRect(); const t = [...document.querySelectorAll('.scene .scene-bg text')].find((e) => e.textContent === ${JSON.stringify(SIGN)}).getBoundingClientRect();
+          const heads = [...document.querySelectorAll('.scene-people .lay-head')].map((h) => h.getBoundingClientRect());
+          return { top: +((t.top - s.top) / s.height).toFixed(3), bottom: +((t.bottom - s.top) / s.height).toFixed(3), inside: t.left >= s.left && t.right <= s.right && t.top >= s.top,
+            free: heads.every((h) => h.top >= t.bottom - 2 || h.right <= t.left || h.left >= t.right), w: Math.round(t.width), n: heads.length }; })()`);
+        check(`${w}x${h} '${SIGN}' 글씨가 장면 위쪽에 다 보이고 사람에게 가려지지 않음`, sg.inside && sg.top >= 0 && sg.bottom <= 0.27 && sg.free && sg.w >= 70 && sg.n >= 1, JSON.stringify(sg));
       }
       if (name === "party") {
         const f = await evaluate(`(() => { const s = document.querySelector('.scene').getBoundingClientRect(); const ps = [...document.querySelectorAll('.person')].map((p) => p.getBoundingClientRect());

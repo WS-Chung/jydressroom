@@ -942,7 +942,11 @@
   //   그림 높이 = 키 × u × (그림 전체 높이 ÷ 머리 꼭대기~발바닥 높이)
   //   u는 가장 키 큰 사람이 장면 높이의 74%(혼자면 64%)가 되고, 모두 장면 폭 안에 들어오는 값
   const heightOf = (w) => (w === "me" ? SITE.childHeight : (SITE.family[w] || {}).height) || 110;
-  const OVERLAP = 0.16; // 그림 양옆 빈자리만큼 살짝 겹쳐 세움
+  // 가족사진답게 붙어 서요: 사람마다 몸 절반 너비(그림 단위, 그림 너비 200)를 재 두고,
+  // 이웃끼리 팔과 옷자락이 살짝 겹치게(CLOSE) 세워요. 아이들은 어른 앞에 (FRONT)
+  const HALF = { dad: 54, mom: 52, twin: 41, me: 45 };
+  const CLOSE = 0.86;
+  const FRONT = { me: 3, twin: 2, dad: 1, mom: 1 };
   function sceneInner(placeId, look) {
     const figs = look.who.map((w) => {
       const b = w === "me" || w === "twin" ? Doll.BODY.kid : Doll.BODY.adult;
@@ -950,10 +954,13 @@
       return { w, b, h, width: (h * b.w) / b.h };
     });
     const tallest = Math.max(...look.who.map(heightOf));
-    const span = figs.reduce((a, f, k) => a + f.width * (k ? 1 - OVERLAP : 1), 0);
+    const half = (f) => (HALF[f.w] * f.width) / f.b.w;
+    // 앞사람 그림과의 겹침(cm 단위, 음수 여백) = 몸 가운데 사이 거리 - 두 그림 폭의 절반씩
+    const shift = figs.map((f, k) => (k ? (half(figs[k - 1]) + half(f)) * CLOSE - (figs[k - 1].width + f.width) / 2 : 0));
+    const span = figs.reduce((a, f, k) => a + f.width + shift[k], 0);
     const u = `min(calc(${figs.length > 1 ? 74 : 64}cqh / ${tallest}), calc(94cqw / ${span.toFixed(1)}))`;
     const people = figs.map((f, k) => {
-      const style = `height:calc(var(--u) * ${f.h.toFixed(1)});width:calc(var(--u) * ${f.width.toFixed(1)})${k ? `;margin-left:calc(var(--u) * ${(-f.width * OVERLAP).toFixed(1)})` : ""}`;
+      const style = `height:calc(var(--u) * ${f.h.toFixed(1)});width:calc(var(--u) * ${f.width.toFixed(1)});z-index:${FRONT[f.w]}${k ? `;margin-left:calc(var(--u) * ${shift[k].toFixed(1)})` : ""}`;
       const svg = f.w === "me"
         ? Doll.figure(look.outfit, { label: KID, viewBox: f.b.viewBox })
         : Doll.family(f.w, { label: famName(f.w), viewBox: f.b.viewBox, alt: look.alt });

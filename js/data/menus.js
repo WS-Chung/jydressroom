@@ -12,7 +12,7 @@ window.MENUS = [
   { id: "school", theme: "red", emoji: "🏫", title: "어린이집 가기", sub: "친구들을 만나요", arrive: "어린이집에 왔어요!" },
   { id: "trip", theme: "orange", emoji: "✈️", title: "여행 가기", sub: "바닷가로 슝", arrive: "바닷가로 여행 왔어요!" },
   { id: "playground", theme: "yellow", emoji: "🛝", title: "놀이터 가기", sub: "미끄럼틀 타요", arrive: "놀이터에 왔어요!" },
-  { id: "kidscafe", theme: "green", emoji: "🧸", title: "키즈카페 가기", sub: "공 놀이 해요", arrive: "키즈카페에 왔어요!" },
+  { id: "kidscafe", theme: "green", emoji: "🧸", title: "노리몽땅 가기", sub: "신나게 놀아요", arrive: "노리몽땅에 왔어요!" }, // 키즈카페는 아이가 아는 이름으로
   { id: "dinner", theme: "blue", emoji: "🍝", title: "밥 먹으러 가기", sub: "맛있게 먹어요", arrive: "맛있는 밥 먹으러 왔어요!" },
   { id: "party", theme: "navy", emoji: "🎂", title: "생일 파티 가기", sub: "축하해 줘요", arrive: "생일 파티에 왔어요!" },
   { id: "park", theme: "purple", emoji: "🎠", title: "놀이공원 가기", sub: "회전목마 타요", arrive: "놀이공원에 왔어요!" },
