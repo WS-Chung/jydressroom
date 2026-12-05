@@ -294,16 +294,20 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 못 해도 놀이는 계속 */ } },
   };
   const STAGES = ["story", "shop", "room", "go", "done"];
-  const baseLook = () => ({ dress: "base-dress", top: null, bottom: null, shoes: "base-shoes", hat: null });
+  const baseLook = () => ({ dress: "base-dress", top: null, bottom: null, shoes: "base-shoes", hat: null, bag: null });
+  const SLOTS = Object.keys(baseLook());           // 입는 자리 (가방은 모자·가방 칸에 있지만 따로 메요)
+  const slotFor = (it) => it.slot || it.cat;
+  // 한 칸(원피스·윗옷 …)에서 살 수 있는 수: ids(산 옷 + 바구니) 안에 이미 SHOP.maxPerCat벌, 캐릭터 옷은 SHOP.maxCharPerCat벌 (선물은 세지 않아요)
+  const sameCat = (ids, cat) => ids.map((id) => ITEM[id]).filter((i) => i && i.cat === cat);
+  const catFullIn = (ids, it) => it.cat !== "gift" && sameCat(ids, it.cat).length >= SHOP.maxPerCat;
+  const charFullIn = (ids, it) => it.cat !== "gift" && !!it.char && sameCat(ids, it.cat).filter((i) => i.char).length >= SHOP.maxCharPerCat;
   let G = store.get(KEY, null);
   if (!G || G.v !== 1) G = null;
   if (G) {
     // 옷 목록에서 없어진 옷(옛 기록)은 바구니와 입은 옷에서 빼요
-    // 한 칸에서 살 수 있는 수(SHOP.maxPerCat)를 넘게 담겨 있으면 넘는 것도 빼요
-    const have = {};
-    const count = (id) => { const c = ITEM[id].cat; have[c] = (have[c] || 0) + 1; return have[c]; };
-    (G.owned || []).filter((id) => ITEM[id]).forEach(count);
-    G.cart = (G.cart || []).filter((id) => ITEM[id] && (ITEM[id].cat === "gift" || count(id) <= SHOP.maxPerCat));
+    // 이미 산 옷, 한 칸에서 살 수 있는 수(SHOP.maxPerCat · 캐릭터 SHOP.maxCharPerCat)를 넘게 담긴 것도 빼요
+    const kept = (G.owned || []).filter((id) => ITEM[id]);
+    G.cart = (G.cart || []).filter((id) => { const it = ITEM[id]; if (!it || kept.includes(id) || catFullIn(kept, it) || charFullIn(kept, it)) return false; kept.push(id); return true; });
     for (const look of [G.mirror, G.outfit, ...(G.photoList || []).map((p) => p.outfit)]) {
       for (const cat of Object.keys(baseLook())) if (look && look[cat] && !ITEM[look[cat]]) look[cat] = baseLook()[cat];
     }
@@ -327,6 +331,9 @@
       mirror: baseLook(), outfit: Object.assign(baseLook(), { hair: "long", hairColor: "black" }),
       place: null, photos: 0, photoList: [], lap: 1, finished: false, log: [],
     };
+    shopTab = "gift"; // 새 놀이는 가족 선물 칸부터
+    roomTab = "dress";
+    pickId = null;
     note("start");
     save();
   }
@@ -339,7 +346,7 @@
   // 사진에 찍힌 산 옷은 다음 차례에 다시 못 입어요. 처음 옷(하얀 원피스·구두)과 머리는 늘 고를 수 있어요
   const lapNow = () => (G && G.lap) || 1;
   const photoList = () => (G && Array.isArray(G.photoList) ? G.photoList : []);
-  const usedClothes = () => new Set(photoList().flatMap((p) => (p.outfit ? CATS.map((c) => p.outfit[c.id]) : [])).filter((id) => ITEM[id] && !ITEM[id].base));
+  const usedClothes = () => new Set(photoList().flatMap((p) => (p.outfit ? SLOTS.map((c) => p.outfit[c]) : [])).filter((id) => ITEM[id] && !ITEM[id].base));
   const freshClothes = () => { const used = usedClothes(); return G.owned.filter((id) => ITEM[id] && ITEM[id].cat !== "gift" && !used.has(id)); }; // 아직 사진 안 찍은 산 옷
   const shotThisLap = () => photoList().some((p) => (p.lap || 1) === lapNow());
   // 사진은 SHOP.maxPhotos장까지. 그 전이라도 아직 안 찍은 산 옷이 없으면 거기서 끝이에요
@@ -353,9 +360,6 @@
   }
   function restartAtShop() {
     newGame();
-    shopTab = "dress";
-    roomTab = "dress";
-    pickId = null;
     location.hash = "#/shop";
   }
   function nextLap() {
@@ -365,9 +369,9 @@
     note("again", { lap: G.lap });
     save();
   }
-  // 같은 칸끼리 바꿔 입기 (원피스를 입으면 윗옷·바지는 벗고, 윗옷·바지를 입으면 원피스는 벗어요)
+  // 같은 자리끼리 바꿔 입기 (원피스를 입으면 윗옷·바지는 벗고, 윗옷·바지를 입으면 원피스는 벗어요. 가방은 모자와 함께 멜 수 있어요)
   function putOn(look, it) {
-    look[it.cat] = it.id;
+    look[slotFor(it)] = it.id;
     if (it.cat === "dress") { look.top = null; look.bottom = null; }
     if (it.cat === "top" || it.cat === "bottom") look.dress = null;
   }
@@ -545,7 +549,7 @@
   const wearing = (look) => ({ ...look, hair: G.outfit.hair, hairColor: G.outfit.hairColor });
 
   // ───────── 딸기 백화점 ─────────
-  let shopTab = "dress";
+  let shopTab = "gift";
   let pickId = null;
   function viewShop() {
     if (!G) return go("#/");
@@ -554,16 +558,18 @@
     note("shop", { round: G.round });
     save();
     setTitle("딸기 백화점");
-    const tabs = [...CATS, { id: "gift", label: "선물", emoji: "🎁" }];
+    const tabs = [{ id: "gift", label: "선물", emoji: "🎁" }, ...CATS]; // 선물 칸이 맨 왼쪽
     if (pickId && !ITEM[pickId]) pickId = null;
     if (!Array.isArray(G.cart)) G.cart = [];
     // 바구니(장바구니): 사고 싶은 옷을 먼저 담아 두고, '계산해요'에서 한 번 더 보고 사요.
     // 지갑 숫자는 '지금 쓸 수 있는 딸기' = 가진 딸기 - 바구니에 담은 옷값 (담으면 줄고, 빼면 다시 늘어요)
     const cartTotal = () => G.cart.reduce((a, id) => a + priceOf(ITEM[id]), 0);
     const free = () => G.berries - cartTotal();
-    // 한 칸(원피스·윗옷 …)에서는 SHOP.maxPerCat벌까지만 살 수 있어요: 이미 산 옷 + 바구니에 담은 옷 (선물은 세지 않아요)
-    const countOf = (cat) => [...G.owned, ...G.cart].filter((id) => ITEM[id] && ITEM[id].cat === cat).length;
-    const catFull = (it) => it.cat !== "gift" && countOf(it.cat) >= SHOP.maxPerCat;
+    // 한 칸에서는 2벌까지, 그중 캐릭터 옷은 1벌까지: 이미 산 옷 + 바구니에 담은 옷을 함께 세요
+    const catFull = (it) => catFullIn([...G.owned, ...G.cart], it);
+    const charFull = (it) => charFullIn([...G.owned, ...G.cart], it);
+    const giftsPicked = () => GIFTS.filter((g) => G.gifted.includes(g.id) || G.cart.includes(g.id)).length;
+    const TO_CLOTHES = `<button class="small-btn" id="to-clothes">👗 옷 보러 갈래요</button>`;
     app.innerHTML = `
       <section class="studio shop" style="${theme("pink")}">
         <div class="stage fitting">
@@ -609,6 +615,12 @@
     const drawPick = () => {
       const it = pickId && ITEM[pickId];
       if (!it) {
+        if (shopTab === "gift") {
+          // 선물 칸: 가족 선물을 먼저 골라 보자고 권해요 (안 골라도 옷 보러 갈 수 있어요)
+          const n = giftsPicked();
+          $("#pick").innerHTML = `<p class="pick-hint">${n === 0 ? "먼저 가족 선물을 골라 볼까요?" : n < GIFTS.length ? "다른 가족 선물도 볼까요?" : "선물을 다 골랐어요! 이제 옷을 골라요."}</p>${TO_CLOTHES}`;
+          return;
+        }
         $("#pick").innerHTML = `<p class="pick-hint">${G.cart.length ? "다 골랐으면 '계산해요'를 눌러요." : "옷을 누르면 입어 볼 수 있어요."}</p>`;
         return;
       }
@@ -621,12 +633,15 @@
       else if (catFull(it)) {
         const label = CATS.find((c) => c.id === it.cat).label;
         act = `<p class="pick-warn">${topic(label)} 이제 더 담을 수 없어요</p><p class="pick-hint small">다른 칸에서 골라 봐요</p>`;
+      } else if (charFull(it)) {
+        const label = CATS.find((c) => c.id === it.cat).label;
+        act = `<p class="pick-warn">캐릭터 ${topic(label)} 하나만 살 수 있어요</p><p class="pick-hint small">⭐ 없는 것을 골라 봐요</p>`;
       } else if (free() >= p) {
         act = `<div class="cart-in-wrap"><button class="cart-in-btn" id="cart-in" data-quiet aria-label="${esc(labelOf(it))}, 딸기 ${p}개, 바구니에 담아요">
             <span class="ci-emoji" aria-hidden="true">🧺</span><span class="ci-text">바구니에 담아요</span></button>
           <span class="twinkle t1" aria-hidden="true">✨</span><span class="twinkle t2" aria-hidden="true">✨</span><span class="twinkle t3" aria-hidden="true">✨</span><span class="twinkle t4" aria-hidden="true">✨</span></div>`;
       } else act = `<p class="pick-warn">딸기가 모자라요 😢</p>${G.cart.length ? `<p class="pick-hint small">바구니에서 하나 빼 볼까요?</p>` : ""}`;
-      $("#pick").innerHTML = `<div class="pick-act">${act}</div>`;
+      $("#pick").innerHTML = `<div class="pick-act">${act}${it.cat === "gift" && (G.cart.includes(it.id) || G.owned.includes(it.id)) ? TO_CLOTHES : ""}</div>`;
     };
     const bump = (el) => { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); };
     const updateWallet = (delta) => {
@@ -640,7 +655,7 @@
     const cartIn = (it) => {
       const p = priceOf(it);
       if (G.cart.includes(it.id) || G.owned.includes(it.id)) return;
-      if (catFull(it) || free() < p) { Sound.boop(); return; }
+      if (catFull(it) || charFull(it) || free() < p) { Sound.boop(); return; }
       G.cart.push(it.id);
       note("cart-in", { id: it.id, price: p, round: G.round });
       save();
@@ -663,10 +678,22 @@
       drawPick();
     };
 
+    // 선물 칸과 옷 칸을 오가면, 고른 것은 내려놓고 거울과 안내를 그 칸에 맞춰요
+    const showTab = (t) => {
+      shopTab = t;
+      if (pickId && (ITEM[pickId].cat === "gift") !== (t === "gift")) { pickId = null; drawMirror(false); }
+      drawGrid();
+      drawPick();
+    };
+    const selectTab = (t) => {
+      app.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.tab === t)));
+      showTab(t);
+    };
+    const toClothes = () => selectTab("dress");
     drawGrid();
     drawMirror(false);
     drawPick();
-    bindTabs((t) => { shopTab = t; drawGrid(); });
+    bindTabs(showTab);
 
     $("#grid").addEventListener("click", (e) => {
       const b = e.target.closest(".item-card");
@@ -693,6 +720,7 @@
     });
     $("#pick").addEventListener("click", (e) => {
       if (e.target.closest("#pick-cart")) { openCart("view"); return; }
+      if (e.target.closest("#to-clothes")) { note("to-clothes"); save(); toClothes(); return; }
       const it = pickId && ITEM[pickId];
       if (!it) return;
       if (e.target.closest("#cart-in")) cartIn(it);
@@ -700,6 +728,17 @@
     });
     $("#bag").addEventListener("click", () => openCart("view"));
     $("#done").addEventListener("click", () => openCart("pay"));
+
+    // 새 놀이에서 백화점에 처음 오면 가족 선물부터 골라 보자고 권해요 (안 사도 돼요. 선물 보상은 미리 알려 주지 않아요)
+    if (!G.giftGuide && !giftsPicked()) {
+      G.giftGuide = true;
+      save();
+      const f = SITE.family;
+      modal({ emoji: "🎁", title: "가족 선물부터 골라 볼까요?", text: `${f.dad.name}, ${f.mom.name}, ${f.twin.name} 선물이 있어요.`,
+        extra: `<div class="faces" aria-hidden="true">${GIFTS.map((g) => famEmoji(g.who)).join("")}</div>`,
+        buttons: [{ label: "🎁 선물 볼래요", onClick: () => { note("gift-guide", { pick: "gift" }); save(); selectTab("gift"); } },
+          { label: "👗 옷부터 볼래요", onClick: () => { note("gift-guide", { pick: "clothes" }); save(); selectTab("dress"); } }] });
+    }
 
     const goRoom = () => { advance("room"); save(); location.hash = "#/room"; };
 
@@ -789,7 +828,7 @@
         title: all ? "가족을 사랑하는 착한 어린이예요!" : `${who} 정말 좋아해요!`,
         text: all && fresh.length === GIFTS.length ? `가족 모두 고맙다고 딸기 ${bonus}개를 줬어요.` : `${all ? who + " " : ""}고맙다고 딸기 ${bonus}개를 줬어요.`,
         party: true, set: ["🍓", "💖", "🎁", "✨", "🍓", "💝"],
-        buttons: [{ label: "🛍️ 더 사러 가요", onClick: () => { updateWallet(bonus); redrawCards(); drawPick(); } }],
+        buttons: [{ label: "🛍️ 더 사러 가요", onClick: () => { updateWallet(bonus); if (G.gifted.length === GIFTS.length && shopTab === "gift") toClothes(); else { redrawCards(); drawPick(); } } }],
       });
     }
   }
@@ -812,12 +851,19 @@
     save();
     setTitle(`${callName(KID)} 방`);
     const tabs = [...CATS, { id: "hair", label: "머리", emoji: "💇‍♀️" }];
+    // 옷장의 모든 칸을 한 번씩 봐야 '다 입었어요!'를 누를 수 있어요 (옷 하나만 입고 실수로 나가지 않게). 차례마다 새로
+    if (!G.seen || G.seen.lap !== lapNow()) G.seen = { lap: lapNow(), tabs: [] };
+    const seen = (t) => G.seen.tabs.includes(t);
+    const allSeen = () => tabs.every((t) => seen(t.id));
+    const markSeen = (t) => { if (!seen(t)) G.seen.tabs.push(t); };
+    markSeen(roomTab);
+    save();
     app.innerHTML = `
       <section class="studio room" style="${theme("purple")}">
         <div class="stage myroom">
           <div class="stage-top"><span class="room-sign">🪞 ${callName(KID)} 거울</span></div>
           <div class="doll-wrap" id="mirror"></div>
-          <div class="pick" id="pick" aria-live="polite"><p class="pick-hint">${again && freshClothes().length ? "이번에는 새 옷을 골라 입어요." : "옷장에서 입고 싶은 옷을 골라요."}</p></div>
+          <div class="pick" id="pick" aria-live="polite"><p class="pick-hint">${again && freshClothes().length ? "이번에는 새 옷을 골라 입어요." : allSeen() ? "옷장에서 입고 싶은 옷을 골라요." : "옷장의 칸을 모두 둘러보고 골라요."}</p></div>
         </div>
         <div class="shelf">
           ${tabsHtml(tabs, roomTab)}
@@ -841,7 +887,7 @@
         const list = owned(roomTab);
         // 사진에 찍힌 옷은 회색 + "찍었어요" (다시 못 입어요)
         const card = (it) => {
-          const done = used.has(it.id), on = !done && look[it.cat] === it.id;
+          const done = used.has(it.id), on = !done && look[slotFor(it)] === it.id;
           return `<button class="item-card${it.char ? " char" : ""}${done ? " used" : ""}${on ? " on" : ""}" data-id="${it.id}"${done ? ` aria-disabled="true"` : ""} aria-label="${esc(it.name)}${done ? ", 사진 찍었어요" : ""}" aria-pressed="${on}"><span class="item-art">${Doll.thumb(it)}</span>${it.char ? `<span class="star-badge" aria-hidden="true">⭐</span>` : ""}${done ? `<span class="stamp photo" aria-hidden="true">📸</span><span class="cart-label" aria-hidden="true">찍었어요</span>` : ""}</button>`;
         };
         g.innerHTML = list.length
@@ -853,9 +899,26 @@
     };
     const say = (t) => { $("#pick").innerHTML = `<p class="pick-name">${t}</p>`; };
 
+    // 안 본 칸에는 반짝이는 점, 다 보기 전의 끝 버튼은 흐리게 + 몇 칸 봤는지 점으로
+    const drawSeen = () => {
+      app.querySelectorAll(".tab").forEach((b) => b.classList.toggle("unseen", !seen(b.dataset.tab)));
+      const done = $("#done"), n = tabs.filter((t) => seen(t.id)).length, ready = n === tabs.length;
+      done.classList.toggle("waiting", !ready);
+      done.setAttribute("aria-disabled", String(!ready));
+      done.innerHTML = ready ? "🚪 다 입었어요!" : `<span>👀 다 둘러봐요</span><span class="seen-dots" aria-label="${tabs.length}칸 중 ${n}칸 봤어요">${tabs.map((t, k) => (k < n ? "●" : "○")).join("")}</span>`;
+    };
     drawMirror(false);
     drawGrid();
-    bindTabs((t) => { roomTab = t; drawGrid(); });
+    drawSeen();
+    bindTabs((t) => {
+      const before = allSeen();
+      roomTab = t;
+      markSeen(t);
+      save();
+      drawGrid();
+      drawSeen();
+      if (!before && allSeen()) { Sound.chime(); sparkleOn($("#done")); say("다 둘러봤어요! 이제 나갈 수 있어요."); }
+    });
 
     $("#grid").addEventListener("click", (e) => {
       const c = e.target.closest(".color-dot");
@@ -880,11 +943,11 @@
           say("📸 벌써 사진 찍은 옷이에요. 다른 옷을 골라요.");
           return;
         }
-        if (look[it.cat] === it.id) {
+        if (look[slotFor(it)] === it.id) {
           // 한 번 더 누르면 벗어요
-          look[it.cat] = null;
+          look[slotFor(it)] = null;
           note("wear", { cat: it.cat, id: null });
-          say("벗었어요");
+          say(it.slot === "bag" ? "가방을 내려놨어요" : "벗었어요");
         } else {
           putOn(look, it);
           note("wear", { cat: it.cat, id: it.id });
@@ -899,9 +962,18 @@
       $("#grid").scrollTop = top;
     });
     $("#done").addEventListener("click", () => {
+      if (!allSeen()) {
+        Sound.boop();
+        const b = $("#done");
+        b.classList.remove("nope");
+        void b.offsetWidth;
+        b.classList.add("nope");
+        say("👀 아직 안 본 칸이 있어요. 반짝이는 칸을 눌러요.");
+        return;
+      }
       // 두 번째 차례부터는 아직 안 찍은 산 옷을 하나는 입고 나가요
       const fresh = freshClothes();
-      if (again && fresh.length && !CATS.some((c) => fresh.includes(look[c.id]))) {
+      if (again && fresh.length && !SLOTS.some((c) => fresh.includes(look[c]))) {
         Sound.boop();
         modal({ emoji: "👗", title: "새 옷을 입어 봐요!", text: "아직 사진 안 찍은 옷이 있어요.", themeName: "purple" });
         return;

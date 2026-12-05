@@ -93,6 +93,17 @@ try {
   await shot("flow_story_last");
   await click("#to-shop", 700);
   check("이야기 끝 → 백화점", (await hash()) === "#/shop");
+  const guide = await evaluate(`({ title: document.querySelector('.celebrate h2')?.textContent, btns: [...document.querySelectorAll('.celebrate .modal-btns button')].map((b) => b.textContent.trim()).join('|'),
+    tabs: [...document.querySelectorAll('.tab')].map((t) => t.dataset.tab).join(), on: document.querySelector('.tab[aria-selected="true"]').dataset.tab })`);
+  check("백화점 첫 방문: 선물 칸이 맨 왼쪽·먼저 열리고 '가족 선물부터 골라 볼까요?' (선물 볼래요 / 옷부터 볼래요)", guide.title === "가족 선물부터 골라 볼까요?" && guide.btns === "🎁 선물 볼래요|👗 옷부터 볼래요"
+    && guide.tabs === "gift,dress,top,bottom,shoes,hat" && guide.on === "gift", JSON.stringify(guide));
+  await shot("flow_gift_guide");
+  await click(".celebrate .modal-btns button", 300);
+  const hint = await evaluate(`({ text: document.querySelector('#pick .pick-hint')?.textContent, to: !!document.querySelector('#to-clothes'), reward: /고맙다|딸기 \\d+개를 줬/.test(document.querySelector('.shop').textContent) })`);
+  check("선물 칸 안내: '먼저 가족 선물을 골라 볼까요?' + 옷 보러 갈래요 (선물 보상은 알려 주지 않음)", hint.text === "먼저 가족 선물을 골라 볼까요?" && hint.to && !hint.reward, JSON.stringify(hint));
+  await shot("flow_gift_first");
+  await click("#to-clothes", 300);
+  check("선물을 안 골라도 '옷 보러 갈래요'로 원피스 칸에", (await evaluate(`document.querySelector('.tab[aria-selected="true"]').dataset.tab`)) === "dress" && (await evaluate(`!document.querySelector('#to-clothes')`)));
   check("백화점: 처음 딸기 100개", (await berries()) === 100);
 
   // 칸마다 옷 15개, 선물 3개, 캐릭터 옷 20딸기 · 보통 옷·선물 10딸기
@@ -107,7 +118,7 @@ try {
   check("백화점: 캐릭터 옷은 🍓20, 보통 옷·선물은 🍓10", allCards.every((c) => c.price === (c.char ? "🍓20" : "🍓10")));
   // 먼작귀 햄스터: 원피스·윗옷·바지·치마·신발·모자 칸에 하나씩, 흰색 톤, 다른 캐릭터 옷과 같은 값(🍓20)
   const chii = await evaluate(`ITEMS.filter((i) => i.char === 'chiikawa').map((i) => ({ cat: i.cat, tone: i.tone, white: /^#f[0-9a-f]f[0-9a-f]f[0-9a-f]$/i.test(i.color), shape: i.shape }))`);
-  check("먼작귀 햄스터 옷: 칸마다 1개씩 5벌, 흰색 톤, 이름 '먼작귀 햄스터'", chii.map((c) => c.cat).sort().join() === "bottom,dress,hat,shoes,top" && chii.every((c) => c.tone === "하양" && c.white)
+  check("먼작귀 햄스터 옷: 칸마다 1개씩 (모자·가방 칸은 머리띠와 가방), 흰색 톤, 이름 '먼작귀 햄스터'", chii.map((c) => c.cat).sort().join() === "bottom,dress,hat,hat,shoes,top" && chii.every((c) => c.tone === "하양" && c.white)
     && (await evaluate(`CHARACTERS.chiikawa`)) === "먼작귀 햄스터" && (await evaluate(`ITEMS.filter((i) => i.char === 'chiikawa').every((i) => i.name.startsWith('먼작귀 햄스터'))`)), JSON.stringify(chii));
   // 캐릭터 옷은 칸마다 맨 뒤에 연달아 (일반 옷 → 캐릭터 옷), 먼작귀 햄스터가 맨 마지막
   const tailOk = ["dress", "top", "bottom", "shoes", "hat"].every((t) => {
@@ -119,7 +130,29 @@ try {
   const chiiSize = await evaluate(`(() => { const sc = (id) => { const d = document.createElement('div'); d.innerHTML = Doll.figure({ dress: id }); return +d.querySelector('g.char-motif').getAttribute('transform').match(/scale\\(([\\d.]+)\\)/)[1]; };
     return { melody: sc('d-melody'), chiikawa: sc('d-chiikawa') }; })()`);
   check("먼작귀 햄스터 그림 크기: 다른 캐릭터의 80%", Math.abs(chiiSize.chiikawa / chiiSize.melody - 0.8) < 0.01, JSON.stringify(chiiSize));
-  check("없앤 옷: 무지개 원피스·꽃무늬 민소매 티·남색 반바지·반짝 불빛 운동화·연두 벙거지 모자", await evaluate(`['d-rainbow', 't-tank', 'b-navy', 's-light', 'h-bucket'].every((id) => !ITEMS.some((i) => i.id === id))`));
+  check("없앤 옷: 무지개 원피스·꽃무늬 민소매 티·남색 반바지·반짝 불빛 운동화·모자 8가지(야구·털·왕관·큰 리본·화관·베레·딸기 모자·별 머리핀)", await evaluate(`['d-rainbow', 't-tank', 'b-navy', 's-light', 'h-bucket', 'h-cap', 'h-beanie', 'h-crown', 'h-bow', 'h-flowers', 'h-beret', 'h-berry', 'h-stars'].every((id) => !ITEMS.some((i) => i.id === id))`));
+  const bagInfo = await evaluate(`({ label: CATS.find((c) => c.id === 'hat').label, tab: document.querySelector('.tab[data-tab="hat"] .tab-label').textContent, plain: ITEMS.filter((i) => i.slot === 'bag' && !i.char).length, chars: ITEMS.filter((i) => i.slot === 'bag' && i.char).map((i) => i.char).sort().join(),
+    both: (() => { const d = document.createElement('div'); d.innerHTML = Doll.figure({ hat: 'h-straw', bag: 'h-bag-melody' }); return !!d.querySelector('.lay-bag .char-motif') && !!d.querySelector('.lay-hat'); })() })`);
+  check("모자·가방 칸: 가방 8개 (보통 4 · 마이멜로디·쿠로미·하츄핑·먼작귀 햄스터 1개씩), 모자와 가방은 함께", bagInfo.label === "모자·가방" && bagInfo.tab === "모자·가방" && bagInfo.plain === 4 && bagInfo.chars === "chiikawa,hachu,kuromi,melody" && bagInfo.both, JSON.stringify(bagInfo));
+  // 모자·머리띠를 쓰면 머리 위쪽에 머리카락이 비치지 않음: 모든 모자·머리띠 × 모든 머리를 초록 머리로 그려, 머리 폭 안에서 위에서 처음 보이는 것이 머리카락이면 안 됨
+  const hairShow = await evaluate(`(async () => {
+    const W = 400, H = 400, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d', { willReadFrequently: true });
+    const bad = []; let n = 0;
+    for (const hat of ITEMS.filter((i) => i.cat === 'hat' && !i.slot)) for (const h of HAIRS) {
+      const host = document.createElement('div'); host.innerHTML = Doll.figure({ dress: 'base-dress', hat: hat.id, hair: h.id, hairColor: '#00ff00' }, { viewBox: '0 -20 200 200' });
+      const svg = host.firstElementChild; svg.setAttribute('width', W); svg.setAttribute('height', H);
+      const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg)); await img.decode();
+      cx.clearRect(0, 0, W, H); cx.drawImage(img, 0, 0); const d = cx.getImageData(0, 0, W, H).data;
+      let hits = 0, cols = 0; // 머리 좌표 x 52~148 → 그림 좌표 100+(x-100)*.72 → 캔버스 2배
+      for (let px = Math.round((100 - 48 * .72) * 2); px <= Math.round((100 + 48 * .72) * 2); px++) {
+        cols++;
+        for (let py = 0; py < H; py++) { const i = (py * W + px) * 4; if (d[i + 3] < 200) continue; if (d[i + 1] > d[i] + 40 && d[i + 1] > d[i + 2] + 40) hits++; break; }
+      }
+      n++; if (hits > cols * 0.02) bad.push(hat.id + '+' + h.id + ':' + hits);
+    }
+    return { n, bad };
+  })()`);
+  check("모자·머리띠를 쓰면 머리 위에 머리카락이 비치지 않음 (모자·머리띠 7 × 머리 17)", hairShow.n === 119 && hairShow.bad.length === 0, `${hairShow.n}가지, 비침 ${hairShow.bad.slice(0, 6).join(" ")}`);
   // 상의가 바지·치마의 캐릭터 그림을 가리지 않음: 모든 윗옷 × 캐릭터 바지·치마를 입혀 보고, 윗옷의 어느 조각도 캐릭터 그림 자리에 겹치지 않는지
   const cover = await evaluate(`(() => {
     const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:800px;opacity:0;pointer-events:none'; document.body.appendChild(box);
@@ -137,10 +170,18 @@ try {
     box.remove(); return { n, bad };
   })()`);
   check("윗옷을 입어도 바지·치마의 캐릭터 그림이 가려지지 않음 (모든 윗옷 × 캐릭터 바지·치마)", cover.n >= 60 && cover.bad.length === 0, `${cover.n}가지, 겹침 ${cover.bad.slice(0, 6).join(" ")}`);
+  // 캐릭터 치마·A라인 원피스의 그림은 오른쪽 아래에 85% 크기로 (바지·윗옷·다른 모양 원피스는 그대로)
+  const corner = await evaluate(`['d-melody', 'd-kuromi', 'd-chiikawa', 'b-melody', 'b-hachu', 'b-chiikawa', 'b-kuromi', 'd-hachu'].map((id) => { const it = ITEMS.find((i) => i.id === id);
+    const d = document.createElement('div'); d.innerHTML = Doll.figure({ [it.cat]: id });
+    const t = d.querySelector('g.char-motif').getAttribute('transform').match(/translate\\(([\\d.]+) ([\\d.]+)\\) scale\\(([\\d.]+)\\)/);
+    return [id, +t[1], +t[2], +t[3]]; })`);
+  const want = { "d-melody": 1.105, "d-kuromi": 1.105, "d-chiikawa": 0.884, "b-melody": 0.808, "b-hachu": 0.723, "b-chiikawa": 0.646 };
+  check("캐릭터 치마와 마이멜로디·쿠로미·먼작귀 햄스터 원피스: 그림이 오른쪽 아래 + 85% 크기 (쿠로미 바지·하츄핑 드레스는 그대로)", corner.every(([id, x, y, s]) => want[id]
+    ? x >= 115 && y >= 254 && Math.abs(s - want[id]) < 0.002 : id === "b-kuromi" ? x < 100 && s === 0.62 : x === 100 && s === 1.4), JSON.stringify(corner));
   // 모든 옷·머리·가족 그림이 깨지지 않고(NaN·undefined 없음), 무늬·명암 참조가 같은 그림 안에 있음
   const art = await evaluate(`(() => {
     const all = [...ITEMS, ...BASE, ...GIFTS].map((i) => Doll.thumb(i)).concat(HAIRS.flatMap((h) => HAIR_COLORS.map((c) => Doll.hairThumb(h.id, c.id))), ['dad', 'mom', 'twin'].map((w) => Doll.family(w)), ['dad', 'mom', 'twin'].map((w) => Doll.family(w, { alt: true })),
-      HAIRS.map((h) => Doll.figure({ dress: 'base-dress', shoes: 'base-shoes', hair: h.id, hat: 'h-cap' })));
+      HAIRS.map((h) => Doll.figure({ dress: 'base-dress', shoes: 'base-shoes', hair: h.id, hat: 'h-straw', bag: 'h-bag-berry' })));
     const bad = all.filter((s) => /NaN|undefined|="null/.test(s) || !s.includes('<path')).length;
     const lost = all.filter((s) => [...s.matchAll(/url\(#([\w-]+)\)/g)].some((m) => !s.includes('id="' + m[1] + '"'))).length;
     const d = Doll.figure({ dress: 'd-dots', shoes: 'base-shoes' });
@@ -217,7 +258,7 @@ try {
     && again.nope && again.msg.includes("이미 바구니에 담았어요") && !again.add && mirrorSame && (await bagN()) === 1, JSON.stringify({ ...dimmed, ...again, mirrorSame }));
   await shot("flow_shop_cart");
 
-  // 가족 선물 3개 담기 → 계산해요 → 바구니 보기 → 하나 빼기 → 이걸로 살래요 → 정말 살까요? → 네 → 칭찬 + 30개
+  // 가족 선물 3개 담기 → 계산해요 → 바구니 보기 → 하나 빼기 → 이걸로 살래요 → 정말 살까요? → 네 → 칭찬 + 60개
   await click(`.tab[data-tab="gift"]`, 300);
   for (let k = 0; k < 3; k++) { await click(`#grid .item-card:nth-child(${k + 1})`, 250); await click("#cart-in", 250); }
   check("가족 선물 3개 담기 (딸기 10개씩) → 쓸 수 있는 딸기 60개, 바구니 4개", (await berries()) === 60 && (await bagN()) === 4, String(await berries()));
@@ -243,13 +284,15 @@ try {
   await shot("flow_cart_confirm");
   await click(".celebrate .modal-btns button", 900);
   const praise = await evaluate(`({ title: document.querySelector('.celebrate h2')?.textContent, text: document.querySelector('.celebrate p')?.textContent, confetti: document.querySelectorAll('.confetti').length })`);
-  check("가족 3명 선물을 사면 → '가족을 사랑하는 착한 어린이' 칭찬 + 딸기 30개 + 폭죽", praise.title?.includes("착한 어린이") && praise.text?.includes("30개") && praise.confetti > 0, JSON.stringify(praise));
+  check("가족 3명 선물을 사면 → '가족을 사랑하는 착한 어린이' 칭찬 + 딸기 60개 (한 명에 20개) + 폭죽", praise.title?.includes("착한 어린이") && praise.text?.includes("60개") && praise.confetti > 0, JSON.stringify(praise));
   await shot("flow_gift_praise");
   await click(".celebrate .modal-btns button", 400);
-  check("칭찬 후 다시 백화점: 딸기 100개, 바구니 비움, 선물 💝", (await hash()) === "#/shop" && (await berries()) === 100 && (await bagN()) === 0
-    && (await evaluate(`document.querySelectorAll('#grid .item-card.owned .stamp').length`)) === 3, String(await berries()));
+  const after3 = await evaluate(`document.querySelector('.tab[aria-selected="true"]').dataset.tab`);
+  await click(`.tab[data-tab="gift"]`, 250);
+  check("칭찬 후 다시 백화점: 딸기 130개 (100 - 선물 30 + 60), 바구니 비움, 옷(원피스) 칸으로, 선물 칸은 💝 + '선물을 다 골랐어요!'", (await hash()) === "#/shop" && (await berries()) === 130 && (await bagN()) === 0 && after3 === "dress"
+    && (await evaluate(`document.querySelectorAll('#grid .item-card.owned .stamp').length`)) === 3 && (await evaluate(`document.querySelector('#pick').textContent.includes('선물을 다 골랐어요')`)), after3);
 
-  // 한 칸(원피스)에서 2벌까지만 (산 옷 + 바구니) → 3번째는 "원피스는 이제 더 담을 수 없어요" → 하나 빼면 다시 담을 수 있음 → 다른 칸은 그대로 담음
+  // 한 칸(원피스)에서 2벌까지, 그중 캐릭터 옷은 1벌까지 (산 옷 + 바구니) → 하나 빼면 다시 담을 수 있음 → 다른 칸은 그대로
   const addFirst = async (sel) => { await click(sel, 200); await click("#cart-in", 200); };
   const fresh1 = `#grid .item-card:not(.char):not(.owned):not(.in-cart)`;
   const freshChar = `#grid .item-card.char:not(.owned):not(.in-cart)`;
@@ -257,33 +300,46 @@ try {
   const FULL = "원피스는 이제 더 담을 수 없어요";
   await click(`.tab[data-tab="dress"]`, 250);
   for (let k = 0; k < 2; k++) await addFirst(fresh1);
-  check("원피스 2벌 담기 → 쓸 수 있는 딸기 80개", (await berries()) === 80 && (await bagN()) === 2, String(await berries()));
+  check("원피스 2벌 담기 → 쓸 수 있는 딸기 110개", (await berries()) === 110 && (await bagN()) === 2, String(await berries()));
   await click(fresh1, 250);
   const full = await pickState();
   await shot("flow_cart_full");
   await click(freshChar, 250);
   const full2 = await pickState();
-  check("원피스를 2벌 담은 뒤에는 '바구니에 담아요' 대신 '원피스는 이제 더 담을 수 없어요' (보통·캐릭터 옷 모두)", full.warn === FULL && !full.add && full.hint && full2.warn === FULL && !full2.add && (await berries()) === 80 && (await bagN()) === 2, JSON.stringify({ full, full2 }));
+  check("원피스를 2벌 담은 뒤에는 '바구니에 담아요' 대신 '원피스는 이제 더 담을 수 없어요' (보통·캐릭터 옷 모두)", full.warn === FULL && !full.add && full.hint && full2.warn === FULL && !full2.add && (await berries()) === 110 && (await bagN()) === 2, JSON.stringify({ full, full2 }));
   await click(fresh1, 250);
   await click("#bag", 400);
   await click(".cart-box .cart-row:first-child .cart-out", 300);
   await click('.cart-box [data-act="close"]', 300);
   check("바구니에서 원피스를 하나 빼면 다시 담을 수 있음 (2벌까지)", (await pickState()).add && (await bagN()) === 1);
   await click("#cart-in", 250);
-  check("다시 담으면 또 2벌 (딸기 80개)", (await bagN()) === 2 && (await berries()) === 80 && !(await pickState()).add);
+  check("다시 담으면 또 2벌 (딸기 110개)", (await bagN()) === 2 && (await berries()) === 110 && !(await pickState()).add);
   await click(`.tab[data-tab="bottom"]`, 250);
-  await click(fresh1, 250);
-  const otherCat = (await pickState()).add;
-  await click("#cart-in", 200);
-  check("다른 칸(바지·치마)은 그대로 담을 수 있음", otherCat && (await bagN()) === 3);
+  await addFirst(fresh1);
+  check("다른 칸(바지·치마)은 그대로 담을 수 있음", (await bagN()) === 3 && (await berries()) === 100);
   await click(`.tab[data-tab="top"]`, 250);
+  await addFirst(freshChar);
   await click(freshChar, 250);
-  const topOk = (await pickState()).add;
-  await click("#cart-in", 200);
-  await addFirst(freshChar);
+  const char2 = await pickState();
+  await shot("flow_char_one");
+  await click(fresh1, 250);
+  const plainTop = (await pickState()).add;
   await click(`.tab[data-tab="hat"]`, 250);
-  await addFirst(freshChar);
-  check("원피스 2 + 바지·치마 1 + 캐릭터 윗옷 2 + 캐릭터 모자 1 담기 → 쓸 수 있는 딸기 10개", topOk && (await berries()) === 10 && (await bagN()) === 6, String(await berries()));
+  await addFirst(`#grid .item-card[data-id="h-melody"]`);
+  await click(`#grid .item-card[data-id="h-bag-kuromi"]`, 250);
+  const charBag = await pickState();
+  await addFirst(`#grid .item-card[data-id="h-bag-star"]`);
+  check("캐릭터 옷은 한 칸에 하나: 두 번째는 '캐릭터 윗옷은 하나만 살 수 있어요' (보통 옷은 됨), 머리띠를 담으면 캐릭터 가방은 안 됨 → 한 칸 최대 30딸기", char2.warn === "캐릭터 윗옷은 하나만 살 수 있어요" && !char2.add && plainTop
+    && charBag.warn === "캐릭터 모자·가방은 하나만 살 수 있어요" && !charBag.add && (await bagN()) === 6 && (await berries()) === 50, JSON.stringify({ char2, plainTop, charBag }));
+  await click(`.tab[data-tab="shoes"]`, 250);
+  await addFirst(fresh1);
+  // 선물 보상으로 딸기가 넉넉해서, 모자란 때를 보려고 남은 딸기를 10개로 맞춰요 (바구니는 그대로)
+  await evaluate(`(() => { const g = JSON.parse(localStorage.getItem('berryland-now'));
+    const price = (id) => { const it = [...ITEMS, ...GIFTS].find((i) => i.id === id); return it.cat === 'gift' ? SHOP.price.gift : it.char ? SHOP.price.character : SHOP.price.normal; };
+    g.berries = g.cart.reduce((a, id) => a + price(id), 0) + 10; localStorage.setItem('berryland-now', JSON.stringify(g)); return true; })()`);
+  await send("Page.navigate", { url: "about:blank" });
+  await sleep(300);
+  await go("#/shop", 900);
   await click(`.tab[data-tab="shoes"]`, 250);
   await click(freshChar, 250);
   check("딸기가 모자라면 '딸기가 모자라요' + '바구니에서 하나 빼 볼까요?'", await evaluate(`!!document.querySelector('.pick-warn') && document.querySelector('.pick-warn').textContent.includes('딸기가 모자라요') && !!document.querySelector('.pick-hint.small') && !document.querySelector('#cart-in')`));
@@ -295,23 +351,32 @@ try {
   await click('.cart-box [data-act="buy"]', 400);
   await click(".celebrate .modal-btns button", 600);
   const done = await evaluate(`({ title: document.querySelector('.celebrate h2')?.textContent, btns: [...document.querySelectorAll('.celebrate .modal-btns button')].map((b) => b.textContent.trim()) })`);
-  check("6벌 계산 → '다 샀어요!' + 내 방에 가요 / 더 살래요", rows6 === 6 && done.title === "다 샀어요!" && done.btns.length === 2 && done.btns[0].includes("내 방"), JSON.stringify({ rows6, ...done }));
+  check("7벌 계산 → '다 샀어요!' + 내 방에 가요 / 더 살래요", rows6 === 7 && done.title === "다 샀어요!" && done.btns.length === 2 && done.btns[0].includes("내 방"), JSON.stringify({ rows6, ...done }));
   await click(".celebrate .modal-btns button:nth-child(2)", 400);
   await click(`.tab[data-tab="dress"]`, 250);
   await click(fresh1, 250);
   const bought = await pickState();
-  await click(`.tab[data-tab="bottom"]`, 250);
+  await click(`.tab[data-tab="top"]`, 250);
+  await click(freshChar, 250);
+  const boughtChar = await pickState();
   await click(fresh1, 250);
   const bought1 = await pickState();
-  check("계산한 뒤에도 한 칸은 2벌까지 (산 옷도 셈): 원피스는 못 담고, 1벌 산 바지·치마는 담을 수 있음", bought.warn === FULL && !bought.add && bought1.add && (await bagN()) === 0 && (await berries()) === 10, JSON.stringify({ bought, bought1 }));
+  check("계산한 뒤에도 산 옷을 함께 셈: 원피스 2벌 → 못 담음, 캐릭터 윗옷을 샀으면 캐릭터 윗옷은 못 담고 보통 윗옷은 됨", bought.warn === FULL && !bought.add && boughtChar.warn === "캐릭터 윗옷은 하나만 살 수 있어요" && bought1.add && (await bagN()) === 0 && (await berries()) === 10, JSON.stringify({ bought, boughtChar, bought1 }));
   await click("#done", 400);
   await click('.cart-box [data-act="room"]', 700);
   check("내 방에 가요 → 내 방", (await hash()) === "#/room");
+  const seeAll = async () => { for (const t of ["dress", "top", "bottom", "shoes", "hat", "hair"]) await click(`.tab[data-tab="${t}"]`, 150); };
+  const tour = () => evaluate(`({ waiting: document.querySelector('#done').classList.contains('waiting'), text: document.querySelector('#done').textContent.trim(), unseen: document.querySelectorAll('.room .tab.unseen').length })`);
+  const t0 = await tour();
+  await click("#done", 300);
+  const blocked = await evaluate(`({ hash: location.hash, msg: document.querySelector('#pick').textContent })`);
+  await shot("flow_room_tour");
+  check("내 방: 옷장의 모든 칸을 보기 전에는 '다 둘러봐요' (안 본 칸에 점), 눌러도 못 나감", t0.waiting && t0.text.startsWith("👀 다 둘러봐요") && t0.unseen === 5 && blocked.hash === "#/room" && blocked.msg.includes("아직 안 본 칸"), JSON.stringify({ ...t0, ...blocked }));
 
-  // 3) 캐릭터 머리띠: 머리띠 + 캐릭터 그림 (덮는 모자가 아니라서 똥머리·리본이 그대로 보여요)
+  // 3) 캐릭터 머리띠: 머리를 넓게 감싸는 띠 + 캐릭터 그림(처음 크기의 70%), 똥머리처럼 위에 올린 것은 숨김
   const headbands = await evaluate(`["h-melody", "h-kuromi", "h-hachu", "h-chiikawa"].map((id) => { const d = document.createElement('div'); d.innerHTML = Doll.figure({ hat: id, hair: 'bun' });
-    return { id, name: ITEM_NAME(id), band: d.querySelectorAll('path[d^="M 56 68 Q 58 30"]').length === 2, char: !!d.querySelector('g.char-motif'), bun: !!d.querySelector('circle[cx="100"][cy="20"]') }; })`.replace("ITEM_NAME(id)", "ITEMS.find((i) => i.id === id).name"));
-  check("마이멜로디·쿠로미·하츄핑·먼작귀 햄스터 머리띠: 머리띠 위에 캐릭터 그림, 머리 모양은 그대로", headbands.every((b) => b.band && b.char && b.bun && b.name.endsWith("머리띠")), JSON.stringify(headbands));
+    const g = d.querySelector('.lay-hat g.char-motif'); return { id, band: !!d.querySelector('.lay-hat path[d^="M 46.5 97"]'), sc: g ? +g.getAttribute('transform').match(/scale\\(([\\d.]+)\\)/)[1] : 0, bun: !!d.querySelector('circle[cx="100"][cy="20"]') }; })`);
+  check("캐릭터 머리띠: 머리를 넓게 감싸는 띠 + 캐릭터 그림 70% (먼작귀 햄스터는 그 80%), 똥머리는 숨김", headbands.every((b) => b.band && !b.bun && Math.abs(b.sc - (b.id === "h-chiikawa" ? 0.84 : 1.05)) < 0.01), JSON.stringify(headbands));
 
   // 내 방: 산 옷만 옷장에 · 입기 · 머리 바꾸기
   const roomDress = await evaluate(`document.querySelectorAll('#grid .item-card').length`);
@@ -324,6 +389,9 @@ try {
   await click(`#grid [data-hair="twinlow"]`, 250);
   await click(`#grid [data-color="pink"]`, 250);
   check("내 방: 머리 모양 12가지 넘게, 고르면 표시", hairs >= 12 && (await evaluate(`document.querySelector('#grid [data-hair="twinlow"]').classList.contains('on') && document.querySelector('[data-color="pink"]').classList.contains('on')`)), `${hairs}가지`);
+  await seeAll();
+  const t1 = await tour();
+  check("내 방: 모든 칸을 본 뒤에는 '다 입었어요!'가 켜짐", !t1.waiting && t1.text === "🚪 다 입었어요!" && t1.unseen === 0, JSON.stringify(t1));
   await shot("flow_room");
   await click("#done", 600);
   check("다 입었어요 → 어디 갈까요?", (await hash()) === "#/go");
@@ -393,6 +461,9 @@ try {
   check("내 방: 첫 사진에 찍힌 옷은 회색 + '찍었어요', 눌러도 안 입힘", worn.length === 1 && lock.length === 1 && lock[0].id === worn[0] && lock[0].off === "true" && lock[0].label === "찍었어요" && lock[0].bg === "rgb(228, 224, 230)"
     && locked.msg.includes("벌써 사진 찍은") && locked.nope && (await evaluate(`document.querySelector('#mirror').innerHTML`)) === mirror2, JSON.stringify({ worn, lock, locked }));
   await shot("flow_room_again");
+  const t2 = await tour();
+  check("두 번째 차례의 내 방도 다시 모든 칸을 둘러봐야 나갈 수 있음", t2.waiting && t2.unseen > 0, JSON.stringify(t2));
+  await seeAll();
   await click("#done", 400);
   const nudge = await modalTitle();
   await click(".celebrate .modal-btns button", 300);
@@ -427,6 +498,7 @@ try {
   check("사진 뒤 처음 화면: '이어서 해요' → 내 방 세 번째 차례 (두 사진에 찍힌 옷 잠김)", on === "▶ 이어서 해요" && (await hash()) === "#/room" && lap3.lap === 3 && lap3.photoList.length === 2, JSON.stringify({ on, lap: lap3.lap }));
   // 세 번째(마지막) 사진: 냉장고 아래 문 → 좋아요!만 → 사진 모음
   await click(`#grid .item-card:not(.used):not([data-id^="base"])`, 300);
+  await seeAll();
   await click("#done", 600);
   await click(".menu-card:nth-child(3)", 1200);
   await click("#photo", 3300);
@@ -463,7 +535,7 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w < 800 || h < 500 });
     const over = [];
     // 크기마다 사진 두 장 + 세 번째 차례의 '어디 갈까요?' 단계로 맞춰 두고 검사 (여기서 찍으면 마지막 사진 → 사진 모음)
-    await evaluate(`(() => { const g = JSON.parse(localStorage.getItem('berryland-now')); g.photoList = g.photoList.slice(0, 2); g.lap = 3; g.stage = 'go'; localStorage.setItem('berryland-now', JSON.stringify(g)); return true; })()`);
+    await evaluate(`(() => { const g = JSON.parse(localStorage.getItem('berryland-now')); g.photoList = g.photoList.slice(0, 2); g.lap = 3; g.stage = 'go'; g.seen = null; localStorage.setItem('berryland-now', JSON.stringify(g)); return true; })()`);
     await send("Page.navigate", { url: "about:blank" });
     await sleep(250);
     for (const [hs, name] of VIEWS) {
@@ -543,12 +615,12 @@ try {
   // 옷 목록에서 없어진 옷(예: 민트 줄무늬 원피스 d-mint, 노란 모자 h-yellow)이 옛 기록의 바구니·입은 옷에 남아 있어도 오류 없이 열리는지
   // + 한 칸 2벌을 넘게 담긴 옷(이미 원피스 2벌을 샀는데 바구니에 d-denim)은 바구니에서 빠지는지
   await send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
-  await evaluate(`(() => { const g = JSON.parse(localStorage.getItem('berryland-now')); g.photoList = []; g.lap = 1; g.stage = 'shop'; g.cart = ['d-mint', 's-red', 'd-denim']; g.outfit.dress = 'd-mint'; g.mirror.hat = 'h-yellow'; localStorage.setItem('berryland-now', JSON.stringify(g)); return true; })()`);
+  await evaluate(`(() => { const g = JSON.parse(localStorage.getItem('berryland-now')); g.photoList = []; g.lap = 1; g.stage = 'shop'; g.cart = ['d-mint', 's-rain', 'd-denim', 's-red']; g.outfit.dress = 'd-mint'; g.mirror.hat = 'h-yellow'; localStorage.setItem('berryland-now', JSON.stringify(g)); return true; })()`);
   await send("Page.navigate", { url: "about:blank" });
   await sleep(300);
   await go("#/shop", 1000);
   const stale = await evaluate(`({ bag: +document.querySelector('#bag b').textContent, berries: +document.querySelector('#berries').textContent, doll: !!document.querySelector('#mirror svg') })`);
-  check("옛 기록의 없어진 옷·한 칸 2벌을 넘는 옷은 바구니에서 빠지고 백화점이 열림", stale.bag === 1 && stale.berries === 0 && stale.doll, JSON.stringify(stale));
+  check("옛 기록의 없어진 옷·이미 산 옷·한 칸 2벌을 넘는 옷은 바구니에서 빠지고 백화점이 열림", stale.bag === 1 && stale.berries === 0 && stale.doll, JSON.stringify(stale));
 
   // 산 옷을 모두 입고 찍었을 때 (3장 전이어도 끝): 좋아요! → 사진 모음 → 처음으로 → 네 → 이야기 없이 바로 백화점
   await evaluate(`(() => { const g = JSON.parse(localStorage.getItem('berryland-now')); Object.assign(g, { cart: [], owned: ['d-dots'], gifted: [], photoList: [], lap: 1, stage: 'go' }); Object.assign(g.outfit, { dress: 'd-dots', top: null, bottom: null, hat: null, shoes: 'base-shoes' }); localStorage.setItem('berryland-now', JSON.stringify(g)); return true; })()`);
@@ -568,6 +640,8 @@ try {
   await click(".celebrate .modal-btns button", 900);
   const reset = await evaluate(`(() => { const g = JSON.parse(localStorage.getItem('berryland-now')); return { hash: location.hash, stage: g.stage, berries: g.berries, shown: +document.querySelector('#berries')?.textContent, owned: g.owned.length, cart: g.cart.length, photos: g.photoList.length, lap: g.lap }; })()`);
   check("처음으로 → 네 → 이야기 없이 바로 백화점, 딸기 100개 (산 옷·바구니·사진 없음)", reset.hash === "#/shop" && reset.stage === "shop" && reset.berries === 100 && reset.shown === 100 && reset.owned === 0 && reset.cart === 0 && reset.photos === 0 && reset.lap === 1, JSON.stringify(reset));
+  const fresh3 = await evaluate(`({ title: document.querySelector('.celebrate h2')?.textContent, on: document.querySelector('.tab[aria-selected="true"]').dataset.tab })`);
+  check("새 놀이도 선물 칸부터, '가족 선물부터 골라 볼까요?'", fresh3.title === "가족 선물부터 골라 볼까요?" && fresh3.on === "gift", JSON.stringify(fresh3));
   await shot("flow_restart_shop");
 
   // ───────── 3) 디자인 견본 화면의 부품과 조작 (노트북 크기) ─────────

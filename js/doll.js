@@ -1,7 +1,7 @@
 /*
   옷 입히기 그림 (그림 파일 없이 SVG로 바로 그려요)
   - 정연이 한 사람을 같은 자리(viewBox 0 -20 200 400)에 겹겹이 그려서, 옷을 고르면 그 위에 '입혀져요'
-    겹 순서: 뒷머리 → 몸 → (속옷) → 신발 → 바지·치마 → 윗옷 → 원피스 → 손 → 얼굴 → 앞머리 → 모자
+    겹 순서: 뒷머리 → 몸 → (속옷) → 신발 → 바지·치마 → 윗옷 → 원피스 → 가방 → 손 → 얼굴 → 앞머리 → 모자
   - 화풍: 2D 옷 입히기 놀이 일러스트 (뽀얀 살, 가는 갈색 테두리, 크고 반짝이는 눈, 윤기 줄이 흐르는 풍성한 머리, 긴 다리)
     정연이 얼굴은 따로(kidHead): 볼이 둥근 아이 얼굴, 크고 둥근 갈색 눈, 점 코, 활짝 웃는 입. 엄마·정우·아빠는 갸름한 얼굴형(턱 끝은 둥글게)
     엄마: 파란 눈, 분홍 입술. 남자: 날렵한 청회색 눈, 갈래 머리
@@ -13,7 +13,7 @@
   - 캐릭터 그림(마이멜로디·쿠로미·하츄핑·먼작귀 햄스터)은 집에서 쓰려고 단순하게 흉내 낸 그림이에요
 
   window.Doll
-    .figure(outfit, opts)   정연이 (outfit: { dress, top, bottom, shoes, hat, hair, hairColor })
+    .figure(outfit, opts)   정연이 (outfit: { dress, top, bottom, shoes, hat, bag, hair, hairColor })
     .thumb(item)            가게·옷장 칸에 보이는 옷 그림
     .hairThumb(hair, color) 머리 모양 그림
     .family(who, opts)      가족 (dad 아빠 · mom 엄마 · twin 정우)이 선물 옷을 입은 모습 (opts.alt면 새 색깔 옷)
@@ -437,7 +437,9 @@
   }
 
   // ───────── 원피스 ─────────
-  const BODICE = "M 90 136 Q 100 147 110 136 C 117 137.6 123 139 126.8 142 L 130 154 C 126.4 166 123.6 182 125.4 200 L 74.6 200 C 76.4 182 73.6 166 70 154 L 73.2 142 C 77 139 83 137.6 90 136 Z";
+  // 치마·A라인 원피스의 캐릭터 그림 자리: 보는 사람의 오른쪽 아래 (y는 다리를 늘리기 전 좌표), 크기는 가운데에 그릴 때의 85%
+  const CHAR_CORNER = { size: 0.85, dress: { x: 117, y: 267 }, skirt: { x: 116, y: 250 }, tutu: { x: 116, y: 247 } };
+  const BODICE ="M 90 136 Q 100 147 110 136 C 117 137.6 123 139 126.8 142 L 130 154 C 126.4 166 123.6 182 125.4 200 L 74.6 200 C 76.4 182 73.6 166 70 154 L 73.2 142 C 77 139 83 137.6 90 136 Z";
   const BODICE_NS = "M 88.6 138 Q 100 151.4 111.4 138 L 119 141 C 122 147 124 151 126 156 C 122.8 170 123.4 184 125.4 200 L 74.6 200 C 76.6 184 77.2 170 74 156 C 76 151 78 147 81 141 Z";
   const DSKIRT = {
     aline: "M 76 196 L 124 196 C 133 223 142 254 152.4 281.6 Q 139.6 290.4 126 286 Q 113.4 293.6 100 288.4 Q 86.6 293.6 74 286 Q 60.4 290.4 47.6 281.6 C 58 254 67 223 76 196 Z",
@@ -502,7 +504,10 @@
     if (it.motif) {
       if (pin) o += motif(it.motif, 100, 180, 0.8);
       else if (it.shape === "tutu") o += motif(it.motif, 100, 174, 0.95);
-      else o += motif(it.motif, 100, legY(248), it.shape === "princess" ? 1.4 : 1.3);
+      else if (it.shape === "princess") o += motif(it.motif, 100, legY(248), 1.4);
+      // A라인 캐릭터 원피스(마이멜로디·쿠로미·먼작귀 햄스터)는 치마 오른쪽 아래에 작게
+      else if (it.char) o += motif(it.motif, CHAR_CORNER.dress.x, legY(CHAR_CORNER.dress.y), 1.3 * CHAR_CORNER.size);
+      else o += motif(it.motif, 100, legY(248), 1.3);
     }
     return o;
   }
@@ -660,8 +665,11 @@
       // 윗옷(TOP_HEM)에 가려지지 않는 높이에. 늘린 치마 위의 자리만 옮기고 그림은 늘리지 않아요
       if (it.shape === "pants" || it.shape === "jeans" || it.shape === "jogger" || it.shape === "leggings") m = motif(it.motif, 87.4, legY(266), 0.62);
       else if (it.shape === "shorts") m = motif(it.motif, 87, legY(242), 0.5);
-      else if (it.shape === "tutu") m = motif(it.motif, 100, legY(242), 0.85);
-      else m = motif(it.motif, 100, legY(244), 0.95);
+      else {
+        // 치마의 캐릭터 그림은 오른쪽 아래에 작게, 다른 무늬는 가운데에
+        const tutu = it.shape === "tutu", s = tutu ? 0.85 : 0.95, at = tutu ? CHAR_CORNER.tutu : CHAR_CORNER.skirt;
+        m = it.char ? motif(it.motif, at.x, legY(at.y), s * CHAR_CORNER.size) : motif(it.motif, 100, legY(tutu ? 242 : 244), s);
+      }
     }
     return legStretch(o) + m;
   }
@@ -735,100 +743,88 @@
     }).join("") + `</g>`;
   }
 
-  // ───────── 모자 ─────────
-  const COVER = new Set(["straw", "cap", "beanie", "beret", "berrycap"]);
-  // 캐릭터 머리띠 위 그림의 높이 (세로로 긴 그림은 조금 위로 올려서 앞머리를 덜 가리게)
-  const CHARBAND_Y = { melody: 16, kuromi: 18, hachu: 24, chiikawa: 25 };
-  function drawHat(it, p) {
+  // ───────── 모자·머리띠 ─────────
+  // 머리를 다 감싸야 해요 (머리카락이 위로 비치지 않게):
+  //   덮는 모자(밀짚모자)는 챙 위의 머리카락을 감추고, 머리띠는 귀에서 귀까지 머리 윗부분을 넓게 덮으며 띠 위의 머리카락을 감춰요
+  //   머리 위에 올린 것(똥머리·리본·방울)은 모자·머리띠를 쓰면 숨겨요
+  const COVER = new Set(["straw"]);
+  const HEADBAND = new Set(["bunny", "cat", "charband"]);
+  const STRAW_LINE = 58; // 밀짚모자 챙 높이 (머리 좌표): 이 아래 머리만 보여요
+  // 머리띠 모양 (머리 좌표). 바깥 선은 머리 윤곽보다 살짝 크게, 안쪽 선은 이마 위. 뽀글 머리는 크게
+  //   side: 띠 양옆으로 이 높이보다 아래의 옆머리(묶은 꼬리 등)는 보여요
+  const BAND = {
+    normal: { start: "46.5 97", arc: "C 41 50 60 19.5 100 19.5 C 140 19.5 159 50 153.5 97", inner: "L 149.4 96.4 C 150.4 60 135 32 100 32 C 65 32 49.6 60 50.6 96.4 Z", left: 46.5, right: 153.5, foot: 97, side: 46, dy: 0, shine: "M 54 60 C 61 38 76 25.5 94 23.5" },
+    curly: { start: "31 104", arc: "C 24 46 52 3 100 3 C 148 3 176 46 169 104", inner: "L 162 103 C 163 56 141 21 100 21 C 59 21 37 56 38 103 Z", left: 31, right: 169, foot: 104, side: 56, dy: -12, shine: "M 38 58 C 46 28 68 10.5 93 8" },
+  };
+  const bandOf = (hair) => BAND[hair === "curly" ? "curly" : "normal"];
+  // 모자를 썼을 때 보여도 되는 머리카락 자리
+  function hairClip(style, hair) {
+    if (style === "cover") return `M -40 ${STRAW_LINE} H 240 V 480 H -40 Z`;
+    const b = bandOf(hair);
+    return `M -40 480 V ${b.side} H ${b.left} V ${b.foot} ${b.arc} V ${b.side} H 240 V 480 Z`;
+  }
+  // 캐릭터 머리띠 위 그림의 높이 (띠 위에 앉게). 그림 크기는 처음(1.5배)의 70%
+  const CHARBAND_Y = { melody: 9, kuromi: 10, hachu: 12, chiikawa: 13 };
+  const CHARBAND_SCALE = 1.5 * 0.7;
+  function drawHat(it, p, hair) {
     const c = it.color, L = edge(c), c2 = it.color2 || light(c, 0.55), f = p.fill(it);
-    // 새틴 머리띠 (rim: 테두리 색. 까만 머리띠는 분홍 테두리라야 까만 머리 위에서 보여요)
-    const band = (col, rim = edge(col)) => line("M 56 68 Q 58 30 100 28 Q 142 30 144 68", rim, 8.4) + line("M 56 68 Q 58 30 100 28 Q 142 30 144 68", col, 5.4)
-      + glint("M 59 60 Q 63 36 91 30.6", 0.75, 1.5) + glint("M 120 31.6 Q 131 35 136 43", 0.45, 1.2);
+    const b = bandOf(hair);
+    // 넓은 새틴 머리띠 (rim: 테두리 색. 까만 머리띠는 분홍 테두리라야 까만 머리 위에서 보여요)
+    const band = (col, rim = edge(col)) => {
+      const d = `M ${b.start} ${b.arc} ${b.inner}`;
+      return cloth(p, d, col, col, { gloss: true, edge: rim }) + line(`M ${b.start} ${b.arc}`, rim, 1.8)
+        + glint(b.shine, 0.75, 2.2) + stitch(b.shine.replace(/M (\S+) (\S+)/, (m, x, y) => `M ${+x + 2} ${+y + 5}`), "#ffffff", 0.8);
+    };
     switch (it.shape) {
       case "straw": {
-        const brim = "M 24 58 C 24 49.6 58 43 100 43 C 142 43 176 49.6 176 58 C 176 66.4 142 73.4 100 73.4 C 58 73.4 24 66.4 24 58 Z";
-        return `<ellipse cx="100" cy="72" rx="48" ry="7" fill="${SHADE}" opacity=".14"/>` + cloth(p, brim, c, c, { weave: true })
-          + line("M 33 58.6 C 36 51.6 66 47 100 47 C 134 47 164 51.6 167 58.6 C 164 65 134 69.4 100 69.4 C 66 69.4 36 65 33 58.6", L, 0.9, 0.5) + stitch("M 28 59 C 30 66 62 71 100 71 C 138 71 170 66 172 59", "#fff4cc")
-          + cloth(p, "M 62 58 C 60 29 74 16 100 16 C 126 16 140 29 138 58 Q 100 66 62 58 Z", c, c, { weave: true }) + glint("M 72 40 C 76 28 84 22.6 96 21", 0.55, 3)
-          + cloth(p, "M 62 46 Q 100 53 138 46 L 138.4 56.4 Q 100 64.4 61.6 56.4 Z", c2, c2, { gloss: true }) + bow(130, 52, c2, 0.9) + flower(72, 52, "#ffffff", 1.25) + flower(81, 55, "#ffd1e0", 0.9) + leaf(66, 55, 150, 0.9);
-      }
-      case "cap":
-        return cloth(p, "M 54 70 C 54 36 72 20 100 20 C 128 20 146 36 146 70 Q 100 60 54 70 Z", f, c)
-          + line("M 100 22 L 100 63 M 77 26.6 Q 69.6 46 71.6 66 M 123 26.6 Q 130.4 46 128.4 66", L, 1, 0.7) + stitch("M 102.6 23 L 102.6 62 M 79.6 27 Q 72.6 46 74.4 65.6 M 125.8 28 Q 133 46 131 66.4", "#ffffff", 0.75)
-          + glint("M 66 50 C 69 36 78 28 90 25", 0.5, 4) + button(100, 21, 3.8, c)
-          + heart(100, 44.6, 7, "#ffffff", "#e7c3d4") + heart(100, 44.6, 4.2, "#ff9dbd")
-          + cloth(p, "M 52 70 Q 100 57 148 70 Q 155 82.4 142 84.4 Q 100 72.6 58 84.4 Q 45 82.4 52 70 Z", dark(c, 0.12), c, { gloss: true }) + stitch("M 52.6 76.6 Q 100 64 147.4 76.6", "#ffffff", 0.8);
-      case "beanie": {
-        let fluff = "";
-        for (let k = 0; k < 12; k++) {
-          const a = (k * Math.PI) / 6;
-          fluff += `<circle cx="${f1(100 + 10 * Math.cos(a))}" cy="${f1(15 + 10 * Math.sin(a))}" r="5" fill="${c2}" stroke="${dark(c, 0.12)}" stroke-width="1"/>`;
-        }
-        return fluff + `<circle cx="100" cy="15" r="11.4" fill="${c2}"/>` + [[95, 10], [102, 8], [94, 16], [105, 15], [99, 20]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.6" fill="#ffffff"/>`).join("")
-          + cloth(p, "M 52 76 C 50 40 70 20 100 20 C 130 20 150 40 148 76 Q 100 68 52 76 Z", f, c, { knit: 0.75 })
-          + crease("M 76 28 Q 69 44 70.6 63 M 100 22 L 100 58 M 124 28 Q 131 44 129.4 63", 0.26, 2) + glint("M 63 52 C 66 38 75 29 87 25.4", 0.45, 3.4)
-          + cloth(p, "M 49 61.6 Q 100 51.6 151 61.6 L 151 80.4 Q 100 70.4 49 80.4 Z", dark(c, 0.08), c, { rib: true })
-          + heart(124, 68.6, 4, "#ffffff", "#cfe0ee");
-      }
-      case "crown": {
-        const d = "M 70 48.6 L 67.6 21.6 L 82 35 L 92 11.6 L 100 30.6 L 108 11.6 L 118 35 L 132.4 21.6 L 130 48.6 Q 100 42 70 48.6 Z";
-        return cloth(p, d, p.gold(), "#e0a21c", { gloss: true, edge: "#a9740d" })
-          + line("M 71.4 43.4 Q 100 36.8 128.6 43.4", "#fff3bd", 1.2) + line("M 72.6 39.4 L 82.6 41 M 117.4 41 L 127.4 39.4", "#a9740d", 0.8, 0.7)
-          + glint("M 72 30 L 74 41 M 91.4 19 L 87.4 31 M 108.6 19 L 111 27", 0.8, 1.3)
-          + [[67.6, 21], [92, 11], [108, 11], [132.4, 21]].map(([x, y]) => gem(x, y, 3.5, "#ffe27a")).join("")
-          + gem(100, 38.4, 4.8, "#ff5fa8") + gem(83.6, 41.4, 3.3, "#4fc3f7") + gem(116.4, 41.4, 3.3, "#7ed68a")
-          + [76, 91.6, 108.4, 124].map((x) => `<circle cx="${x}" cy="${f1(44.6 - (x > 80 && x < 120 ? 1.6 : 0))}" r="1.2" fill="#ffffff"/>`).join("")
-          + twinkle(122, 16, 4.6) + twinkle(77, 26, 3.2) + twinkle(100, 22, 2.4);
+        const brim = "M 22 60 C 22 51 57 44 100 44 C 143 44 178 51 178 60 C 178 69 143 76 100 76 C 57 76 22 69 22 60 Z";
+        return `<ellipse cx="100" cy="74" rx="50" ry="7" fill="${SHADE}" opacity=".14"/>` + cloth(p, brim, c, c, { weave: true })
+          + line("M 31 60.6 C 34 53.6 65 49 100 49 C 135 49 166 53.6 169 60.6 C 166 67 135 71.6 100 71.6 C 65 71.6 34 67 31 60.6", L, 0.9, 0.5) + stitch("M 26 61 C 28 68.4 61 73.6 100 73.6 C 139 73.6 172 68.4 174 61", "#fff4cc")
+          + cloth(p, "M 48 60 C 44 25 66 11 100 11 C 134 11 156 25 152 60 Q 100 70 48 60 Z", c, c, { weave: true }) + glint("M 60 38 C 65 24 79 17 94 16", 0.55, 3.4)
+          + cloth(p, "M 48.4 45.6 Q 100 55.6 151.6 45.6 L 152.2 58 Q 100 69.6 47.8 58 Z", c2, c2, { gloss: true }) + bow(140, 53, c2, 0.95) + flower(62, 54, "#ffffff", 1.3) + flower(72, 57, "#ffd1e0", 0.95) + leaf(55, 57, 150, 0.95);
       }
       case "bunny":
-        return [[78, -12], [122, 12]].map(([x, r]) => `<g transform="rotate(${r} ${x} 4)">`
+        return `<g transform="translate(0 -8)">` + [[78, -12], [122, 12]].map(([x, r]) => `<g transform="rotate(${r} ${x} 4)">`
           + cloth(p, `M ${x} -24 C ${x + 13} -24 ${x + 11} 12 ${x + 6} 28 L ${x - 6} 28 C ${x - 11} 12 ${x - 13} -24 ${x} -24 Z`, c, c)
           + cloth(p, `M ${x} -16 C ${x + 7} -16 ${x + 6} 8 ${x + 3} 22 L ${x - 3} 22 C ${x - 6} 8 ${x - 7} -16 ${x} -16 Z`, c2, c2, { gloss: true, w: 0.8 })
-          + `</g>`).join("") + band(c) + bow(122, 33, c2, 0.72) + twinkle(66, -8, 3.4, "#ffd1e0");
+          + `</g>`).join("") + `</g>` + band(c) + bow(128, 29 + b.dy * 0.8, c2, 0.8) + twinkle(66, -14, 3.4, "#ffd1e0");
       case "cat": {
         const ear = "M 62 46 Q 61 24 65.4 12 Q 80 18 90.4 32 Z", inEar = "M 67.4 39 Q 67.4 27 69.6 20.4 Q 78 25 83.4 32.4 Z";
-        return both(cloth(p, ear, c, c, { gloss: true, edge: c2 }) + cloth(p, inEar, c2, c2) + line("M 70 36 L 72 28 M 73.6 36 L 78 30", "#ffffff", 0.9, 0.8)) + band(c, c2) + gem(127, 33.6, 3.6, "#ffd54f") + twinkle(66, 20, 2.6, "#ffffff", 0.8);
+        return `<g transform="translate(0 ${b.dy - 9})">` + both(cloth(p, ear, c, c, { gloss: true, edge: c2 }) + cloth(p, inEar, c2, c2) + line("M 70 36 L 72 28 M 73.6 36 L 78 30", "#ffffff", 0.9, 0.8)) + `</g>`
+          + band(c, c2) + gem(128, 30 + b.dy * 0.8, 3.8, "#ffd54f") + twinkle(66, 12, 2.6, "#ffffff", 0.8);
       }
-      case "bow": return bow(128, 40, c, 2.15) + twinkle(147, 22, 4.4, "#fff3a8") + twinkle(108, 26, 2.8);
-      case "flowers": {
-        const cols = ["#ff8fab", "#fff3a0", "#ce93d8", "#ffffff", "#90caf9", "#ffcc80"];
-        let o = line("M 54 70 Q 56 26 100 26 Q 144 26 146 70", dark(c, 0.18), 4.4) + line("M 54 70 Q 56 26 100 26 Q 144 26 146 70", c, 2.6);
-        for (let k = 0; k < 8; k++) {
-          const a = Math.PI + ((k + 0.5) / 8) * Math.PI;
-          const x = f1(100 + 48 * Math.cos(a)), y = f1(72 + 44 * Math.sin(a)), deg = f1((a * 180) / Math.PI + 90);
-          o += leaf(x, y, deg + 20, 1.35) + leaf(x, y, deg + 190, 1.2);
-        }
-        for (let k = 0; k <= 8; k++) {
-          const a = Math.PI + (k / 8) * Math.PI;
-          const x = f1(100 + 48 * Math.cos(a)), y = f1(72 + 44 * Math.sin(a)), col = cols[k % cols.length];
-          o += flower(x, y, dark(col, 0.14), 2.3, col) + flower(x, y, col, 1.65, "#ffca28");
-        }
-        return o + twinkle(77, 30, 3) + twinkle(139, 47, 2.4);
-      }
-      case "beret":
-        return `<g transform="rotate(-8 100 40)">` + cloth(p, "M 46 52 C 46 28 66 18 100 18 C 138 18 158 30 156 46 C 152 60 128 62.4 100 62.4 C 64 62.4 48 63 46 52 Z", c, c, { gloss: true })
-          + crease("M 60 56 Q 80 48 100 49 M 112 24 Q 140 28 150 42", 0.18, 2.4) + glint("M 56 42 C 62 28 78 23 94 22.4", 0.55, 4)
-          + cloth(p, "M 52.6 55.4 Q 100 67 148 55.6 L 146.6 61 Q 100 73 54.4 61 Z", dark(c, 0.14), c)
-          + line("M 100 19 Q 99.6 12 103.4 8", L, 4.2) + line("M 100 19 Q 99.6 12 103.4 8", c, 2) + `</g>`
-          + gem(127, 51, 4, "#ffd54f") + flower(118.6, 53.6, "#ffffff", 0.9);
-      case "berrycap": {
-        let o = cloth(p, "M 52 78 C 46 36 68 16 100 16 C 132 16 154 36 148 78 Q 100 66 52 78 Z", c, c, { gloss: true });
-        for (const [x, y] of [[70, 50], [86, 38], [100, 54], [114, 38], [130, 50], [78, 66], [122, 66], [100, 30], [62, 64], [138, 64]]) o += `<ellipse cx="${x}" cy="${y + 0.8}" rx="2.3" ry="3.1" fill="#a81d2e" opacity=".55"/><ellipse cx="${x}" cy="${y}" rx="1.8" ry="2.6" fill="#ffe082"/><circle cx="${x - 0.5}" cy="${y - 0.8}" r=".6" fill="#ffffff"/>`;
-        return o + glint("M 62 52 C 66 36 76 27 88 23", 0.5, 4)
-          + cloth(p, "M 74 28 Q 82 22 88 13.6 Q 91 18 93 22 Q 97 15 100 7 Q 103 15 107 22 Q 109 18 112 13.6 Q 118 22 126 28 Q 116 28.6 112 33.6 Q 106 28 100 32.6 Q 94 28 88 33.6 Q 84 28.6 74 28 Z", "#6cc072", "#4a9a52")
-          + line("M 100 9 Q 99.6 3 103.6 -.4", "#3d8a45", 3.2) + flower(126, 30, "#ffffff", 1);
-      }
-      case "starpins": {
-        const pin = (x, y, r, col) => line(`M ${x - r * 1.4} ${y + r * 0.9} L ${x} ${y}`, "#d9dbe6", 2.2) + star(x, y, r, col, dark(col, 0.32)) + star(x, y + 0.4, r * 0.54, light(col, 0.55)) + `<circle cx="${f1(x - r * 0.24)}" cy="${f1(y - r * 0.3)}" r="${f1(r * 0.17)}" fill="#ffffff"/>`;
-        return pin(126, 48, 8.6, c) + pin(140.4, 66, 6.8, "#ff8fab") + pin(109.6, 37.4, 5.8, "#90caf9") + twinkle(137, 39, 3.4) + twinkle(150, 56, 2.4, "#fff3a8") + twinkle(117, 56, 2);
-      }
-      // 캐릭터 머리띠: 색 머리띠 + 정수리에 캐릭터 그림 (진짜 그림 파일이 있으면 그 그림)
-      case "charband": case "hachuband": {
+      // 캐릭터 머리띠: 넓은 머리띠 + 정수리에 캐릭터 그림 (진짜 그림 파일이 있으면 그 그림)
+      case "charband": {
         const name = it.motif || "hachu";
-        return band(c, it.color2 || edge(c)) + motif(name, 100, CHARBAND_Y[name] ?? 24, 1.5) + twinkle(131, 25, 3.6, "#fff3a8") + twinkle(68, 31, 2.8);
+        return band(c, it.color2 || edge(c)) + motif(name, 100, (CHARBAND_Y[name] ?? 12) + b.dy, CHARBAND_SCALE) + twinkle(130, 20 + b.dy, 3.2, "#fff3a8") + twinkle(70, 24 + b.dy, 2.6);
       }
       default: return "";
     }
+  }
+
+  // ───────── 가방: 옆으로 메는 작은 가방 (포셰트) ─────────
+  // 왼쪽 어깨에서 비스듬히 반대쪽 허리로 끈을 메고, 주머니는 허리 옆에. loose: 가게·옷장 칸에서는 끈을 둥글게
+  function drawBag(it, p, loose) {
+    const c = it.color, c2 = it.color2 || light(c, 0.5), f = p.fill(it);
+    const strapCol = lum(c) > 0.9 ? c2 : c;
+    const strap = (d) => line(d, edge(strapCol), 4.8) + line(d, strapCol, 3.2) + stitch(d, "#ffffff", 0.6);
+    let o = loose ? strap("M 121 204 C 108 164 156 164 142.4 204") : strap("M 80.4 139.4 C 92 158 106 182 121.4 203.4") + strap("M 83 139 C 106 158 128 180 142 203.4");
+    if (it.shape === "berrybag") {
+      o += cloth(p, "M 115.6 209 Q 115.6 201.6 124 202.2 Q 131.5 199.6 139 202.2 Q 147.4 201.6 147.4 209 Q 147.4 222 131.5 233.4 Q 115.6 222 115.6 209 Z", f, c, { gloss: true })
+        + [[122, 212], [131, 216], [141, 212], [126, 222], [137, 222], [131.5, 228]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="1.1" ry="1.6" fill="#ffe082"/>`).join("")
+        + cloth(p, "M 117.6 204 L 124 201 L 127.4 204.6 L 131.5 199.4 L 135.6 204.6 L 139 201 L 145.4 204 L 139.4 209 L 135 206.6 L 131.5 211 L 128 206.6 L 123.6 209 Z", c2, c2);
+    } else {
+      o += cloth(p, "M 116.4 206.4 Q 116.4 202.6 120.6 202.6 L 142.4 202.6 Q 146.6 202.6 146.6 206.4 L 147.4 222 Q 147.4 229.6 139.4 229.6 L 123.6 229.6 Q 115.6 229.6 115.6 222 Z", f, c, { gloss: true })
+        + stitch("M 118.6 224.6 Q 131.5 228.4 144.4 224.6", "#ffffff", 0.8);
+      const flap = it.motif ? "M 116.2 205 Q 131.5 201 146.8 205 L 146.4 208.4 Q 131.5 213.4 116.6 208.4 Z" : "M 116.2 205 Q 131.5 200.6 146.8 205 L 146.2 213 Q 131.5 221 116.8 213 Z";
+      o += cloth(p, flap, dark(c, 0.08), c, { gloss: true });
+      if (it.motif) o += motif(it.motif, 131.5, 219.8, 0.6);
+      else if (it.decor === "ribbon") o += bow(131.5, 214.4, c2, 0.62);
+      else if (it.decor === "star") o += star(131.5, 221.4, 5.4, c2, dark(c2, 0.3)) + button(131.5, 213.6, 2, "#fff3bd");
+      else if (it.decor === "heart") o += heart(131.5, 221.6, 5.6, c2, dark(c2, 0.3)) + button(131.5, 213.6, 2, "#ffffff");
+      o += twinkle(121.6, 207.6, 2.2, "#ffffff", 0.85);
+    }
+    return o + [[121, 203.6], [142, 203.6]].map(([x, y]) => button(x, y, 2.1, "#ffe27a")).join("");
   }
 
   // ───────── 머리 ─────────
@@ -1011,18 +1007,23 @@
     const bottom = dress ? null : g("bottom");
     const shoes = g("shoes");
     const hat = g("hat");
+    const bag = g("bag");
     const col = hairColor(o.hairColor);
     const hair = o.hair || "long";
-    const cover = !!(hat && COVER.has(hat.shape));
+    const style = !hat ? "" : COVER.has(hat.shape) ? "cover" : HEADBAND.has(hat.shape) ? "band" : "";
+    const hide = !!style; // 머리 위에 올린 것(똥머리·리본)은 감춰요
+    const clipId = style ? p.def("hatclip", (id) => `<clipPath id="${id}"><path d="${hairClip(style, hair)}"/></clipPath>`) : "";
+    const trim = (inner) => (clipId ? `<g class="lay-hair" clip-path="${clipId}">${inner}</g>` : `<g class="lay-hair">${inner}</g>`);
     const headPart = (inner) => `<g class="lay-head" transform="${HEAD_T}">${inner}</g>`;
-    let s = headPart(hairBack(p, hair, col, cover)) + bodyBack(p);
+    let s = headPart(trim(hairBack(p, hair, col, hide))) + bodyBack(p);
     if (!dress && !top) s += underTop(p);
     if (!dress && !bottom) s += underBot(p);
     if (shoes) s += drawShoes(shoes, p);
     if (bottom) s += `<g class="lay-bottom">${drawBottom(bottom, p)}</g>`;
     if (top) s += `<g class="lay-top">${drawTop(top, p)}</g>`;
     if (dress) s += drawDress(dress, p);
-    s += hands(p) + headPart(head(p, col, hair === "boy") + hairFront(p, hair, col, cover) + (hair === "boy" ? "" : kidBrows(col, 0.42)) + (hat ? drawHat(hat, p) : ""));
+    if (bag) s += `<g class="lay-bag">${drawBag(bag, p)}</g>`;
+    s += hands(p) + headPart(head(p, col, hair === "boy") + trim(hairFront(p, hair, col, hide)) + (hair === "boy" ? "" : kidBrows(col, 0.42)) + (hat ? `<g class="lay-hat">${drawHat(hat, p, hair)}</g>` : ""));
     return wrap(p, s, opts.viewBox || "0 12 200 400", { cls: opts.cls || "doll", label: opts.label });
   }
 
@@ -1034,7 +1035,7 @@
       case "top": return "38 108 124 136";
       case "bottom": return tall[it.shape] ? "40 192 120 196" : "40 192 120 94";
       case "shoes": return /boots|ballet/.test(it.shape) ? "64 333 72 76" : "70 371 60 40";
-      case "hat": return "8 -22 184 170";
+      case "hat": return it.slot === "bag" ? "96 150 66 90" : "8 -22 184 170";
       default: return "0 -20 200 400";
     }
   }
@@ -1043,7 +1044,7 @@
     if (!it) return "";
     if (it.cat === "gift") return giftThumb(it);
     const p = new Paint();
-    const draw = { dress: drawDress, top: drawTop, bottom: drawBottom, shoes: drawShoes, hat: drawHat }[it.cat];
+    const draw = it.slot === "bag" ? (x, q) => drawBag(x, q, true) : { dress: drawDress, top: drawTop, bottom: drawBottom, shoes: drawShoes, hat: drawHat }[it.cat];
     return wrap(p, draw ? draw(it, p) : "", cropFor(it), { cls: "thumb" });
   }
   function hairThumb(id, colorId) {

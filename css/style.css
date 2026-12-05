@@ -537,7 +537,13 @@ body[data-view="shop"] main, body[data-view="room"] main { padding-bottom: 14px;
   padding: 3px 12px; border-radius: 999px; white-space: nowrap;
   background: #fff; color: #8a6d00; box-shadow: 0 0 0 3px #ffb74d; font-size: 17px;
 }
-.item-card.nope { animation: nope 0.4s ease-in-out; }
+.item-card.nope, .done-btn.nope { animation: nope 0.4s ease-in-out; }
+/* 내 방: 아직 안 본 칸에는 반짝이는 노란 점, 다 보기 전의 '다 입었어요' 버튼은 흐리게 */
+.room .tab { position: relative; }
+.room .tab.unseen::after { content: ""; position: absolute; top: 7px; right: 7px; width: 15px; height: 15px; border-radius: 50%; background: #ffca28; box-shadow: 0 0 0 3px #fff, 0 0 12px 3px #ffd54f; animation: unseen 1.2s ease-in-out infinite; }
+@keyframes unseen { 50% { transform: scale(1.35); } }
+.done-btn.waiting, .done-btn.waiting:hover { display: flex; flex-direction: column; align-items: center; gap: 2px; background: #e4e0e6; color: #5f5872; box-shadow: inset 0 0 0 3px #cbc5ce, var(--shadow); }
+.seen-dots { font-size: 16px; line-height: 1; letter-spacing: 4px; color: var(--c-purple); }
 @keyframes nope { 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
 
 /* 옷 칸 아래 오른쪽: 🧺 바구니 보기 + 🍓 계산해요 */

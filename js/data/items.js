@@ -5,7 +5,8 @@
   CATS  : 옷장·가게 칸 (원피스, 윗옷, 바지·치마, 신발, 모자)
   ITEMS : 가게에서 파는 옷. 한 줄에 하나. 칸마다 15개, 캐릭터 옷(char)은 그 칸의 맨 뒤에 연달아 두어요 (새 캐릭터는 맨 아래)
     id      : 바꾸지 마세요 (기록에 남는 이름표)
-    cat     : dress 원피스 · top 윗옷 · bottom 바지·치마 · shoes 신발 · hat 모자
+    cat     : dress 원피스 · top 윗옷 · bottom 바지·치마 · shoes 신발 · hat 모자·가방
+    slot    : 입는 자리가 칸과 다를 때만 (bag 가방: 모자·머리띠와 함께 멜 수 있어요). 가방은 shape pochette · berrybag, decor 장식(ribbon·star·heart)
     name    : 아이가 읽는 이름
     tone    : 어른용 기록에서 '좋아한 색'을 셀 때 쓰는 색 이름
     shape   : 모양 (doll.js의 그리기 함수 이름)
@@ -23,9 +24,10 @@ window.SHOP = {
   start: 100,                                   // 처음에 받는 딸기
   price: { normal: 10, character: 20, gift: 10 }, // 보통 옷 · 캐릭터 옷 · 가족 선물
   maxPerCat: 2,                                 // 한 칸(원피스·윗옷 …)에서 살 수 있는 옷 수 (산 옷 + 바구니)
+  maxCharPerCat: 1,                             // 그중 캐릭터 옷은 한 칸에 이만큼까지
   maxPhotos: 3,                                 // 한 번의 놀이에서 찍는 사진 수 (액자 · 냉장고 위 문 · 아래 문)
-  giftThanks: 10,                               // 가족 선물 하나마다 고맙다고 받는 딸기
-  allGiftsBonus: 0,                             // 세 사람 모두 선물했을 때 더 주는 딸기 (0이면 10 × 3 = 30개)
+  giftThanks: 20,                               // 가족 선물 하나마다 고맙다고 받는 딸기
+  allGiftsBonus: 0,                             // 세 사람 모두 선물했을 때 더 주는 딸기 (0이면 20 × 3 = 60개)
 };
 
 window.CATS = [
@@ -33,7 +35,7 @@ window.CATS = [
   { id: "top", label: "윗옷", emoji: "👚" },
   { id: "bottom", label: "바지·치마", emoji: "👖" },
   { id: "shoes", label: "신발", emoji: "👟" },
-  { id: "hat", label: "모자", emoji: "👒" },
+  { id: "hat", label: "모자·가방", emoji: "👒" },
 ];
 
 window.CHARACTERS = { melody: "마이멜로디", kuromi: "쿠로미", hachu: "하츄핑", chiikawa: "먼작귀 햄스터" };
@@ -116,23 +118,23 @@ window.ITEMS = [
   { id: "s-hachu", cat: "shoes", name: "하츄핑 구두", tone: "분홍", shape: "glass", color: "#ff9ccc", motif: "hachu", char: "hachu" },
   { id: "s-chiikawa", cat: "shoes", name: "먼작귀 햄스터 운동화", tone: "하양", shape: "sneaker", color: "#ffffff", motif: "chiikawa", char: "chiikawa" },
 
-  // ── 모자 ──
+  // ── 모자·가방 ──  가방은 옆으로 메는 작은 가방(포셰트): slot "bag"이라 모자·머리띠와 함께 멜 수 있어요
   { id: "h-straw", cat: "hat", name: "밀짚모자", tone: "노랑", shape: "straw", color: "#f3d38b", color2: "#ff8fab" },
-  { id: "h-cap", cat: "hat", name: "분홍 야구 모자", tone: "분홍", shape: "cap", color: "#f48fb1" },
-  { id: "h-beanie", cat: "hat", name: "하늘색 털모자", tone: "하늘", shape: "beanie", color: "#9fd3f7", color2: "#ffffff" },
-  { id: "h-crown", cat: "hat", name: "공주 왕관", tone: "노랑", shape: "crown", color: "#ffd54f" },
   { id: "h-bunny", cat: "hat", name: "토끼 머리띠", tone: "하양", shape: "bunny", color: "#ffffff", color2: "#ffc1dc" },
-  { id: "h-bow", cat: "hat", name: "분홍 큰 리본", tone: "분홍", shape: "bow", color: "#f48fb1" },
-  { id: "h-flowers", cat: "hat", name: "꽃 화관", tone: "분홍", shape: "flowers", color: "#81c784" },
-  { id: "h-beret", cat: "hat", name: "빨간 베레모", tone: "빨강", shape: "beret", color: "#ef5350" },
   { id: "h-cat", cat: "hat", name: "고양이 머리띠", tone: "검정", shape: "cat", color: "#3a3347", color2: "#ffc1dc" },
-  { id: "h-berry", cat: "hat", name: "딸기 모자", tone: "빨강", shape: "berrycap", color: "#ef5350" },
-  { id: "h-stars", cat: "hat", name: "별 머리핀", tone: "노랑", shape: "starpins", color: "#ffd54f" },
+  { id: "h-bag-ribbon", cat: "hat", slot: "bag", name: "분홍 리본 가방", tone: "분홍", shape: "pochette", color: "#f7a6c4", color2: "#ffffff", decor: "ribbon" },
+  { id: "h-bag-star", cat: "hat", slot: "bag", name: "노란 별 가방", tone: "노랑", shape: "pochette", color: "#ffdb6e", color2: "#f4a63a", decor: "star" },
+  { id: "h-bag-heart", cat: "hat", slot: "bag", name: "하늘색 하트 가방", tone: "하늘", shape: "pochette", color: "#a9d8f5", color2: "#ff7fa8", decor: "heart" },
+  { id: "h-bag-berry", cat: "hat", slot: "bag", name: "딸기 가방", tone: "빨강", shape: "berrybag", color: "#ee5b62", color2: "#6cc072" },
   // 캐릭터 머리띠: 색 머리띠(color, 테두리 color2) 위에 캐릭터 그림(motif)을 얹어요
   { id: "h-melody", cat: "hat", name: "마이멜로디 머리띠", tone: "분홍", shape: "charband", color: "#f7a1c4", motif: "melody", char: "melody" },
   { id: "h-kuromi", cat: "hat", name: "쿠로미 머리띠", tone: "검정", shape: "charband", color: "#3a3347", color2: "#f7a1c4", motif: "kuromi", char: "kuromi" },
   { id: "h-hachu", cat: "hat", name: "하츄핑 머리띠", tone: "분홍", shape: "charband", color: "#ff8cc6", motif: "hachu", char: "hachu" },
+  { id: "h-bag-melody", cat: "hat", slot: "bag", name: "마이멜로디 가방", tone: "분홍", shape: "pochette", color: "#ffc4dd", color2: "#ffffff", motif: "melody", char: "melody" },
+  { id: "h-bag-kuromi", cat: "hat", slot: "bag", name: "쿠로미 가방", tone: "검정", shape: "pochette", color: "#4a4262", color2: "#f7a1c4", motif: "kuromi", char: "kuromi" },
+  { id: "h-bag-hachu", cat: "hat", slot: "bag", name: "하츄핑 가방", tone: "분홍", shape: "pochette", color: "#ff9ccc", color2: "#ffffff", motif: "hachu", char: "hachu" },
   { id: "h-chiikawa", cat: "hat", name: "먼작귀 햄스터 머리띠", tone: "하양", shape: "charband", color: "#ffffff", color2: "#f4a6c3", motif: "chiikawa", char: "chiikawa" },
+  { id: "h-bag-chiikawa", cat: "hat", slot: "bag", name: "먼작귀 햄스터 가방", tone: "하양", shape: "pochette", color: "#ffffff", color2: "#f4a6c3", motif: "chiikawa", char: "chiikawa" },
 ];
 
 window.BASE = [
