@@ -1,6 +1,8 @@
 /*
   정연이의 딸기나라 - 화면 그리기와 화면 이동 (하늘 친구들의 화면 규칙을 그대로 옮겨 옴)
-  놀이 순서: 처음 화면 → 딸기나라 이야기 → 딸기 백화점(쇼핑) → 내 방(옷 입기) → 어디 갈까요? → 나들이
+  놀이 순서: 처음 화면 → 딸기나라 이야기 → 딸기 백화점(쇼핑) → 내 방(옷 입기) → 어디 갈까요? → 나들이(사진)
+             → 다른 옷도 입을래요(내 방 → 나들이 → 사진, 사진은 모두 3장까지) 또는 처음으로(새 놀이: 바로 백화점)
+             → 사진을 다 찍으면 '좋아요!' → 사진 모음 → 처음으로(새 놀이)
   주소 뒤 # 로 화면을 나눠요.
     #/              처음 화면 (정연이 그림 + 시작 버튼)
     #/story         딸기나라 이야기 (넘기기 화면)
@@ -8,7 +10,8 @@
                     가족 선물을 사면 고맙다고 딸기를 더 받고 다시 백화점, 아니면 내 방으로
     #/room          내 방: 산 옷만 옷장에 있어요. 머리 모양은 공짜
     #/go            어디 갈까요? (메뉴 카드: js/data/menus.js)
-    #/go/<id>       나들이 장면 (놀이 끝)
+    #/go/<id>       나들이 장면 + 사진 찍기 (사진은 한 차례에 한 장)
+    #/album         사진 모음: 사진을 다 찍은 뒤 (액자 + 냉장고) → 처음으로(새 놀이)
     #/parent        어른용 기록 (처음 화면에 링크 없음, 주소로만)
     #/guide/blue    디자인 견본
   놀이 상태와 기록은 이 기기의 localStorage에 저장해요 (berryland-now, berryland-history)
@@ -296,8 +299,12 @@
   if (!G || G.v !== 1) G = null;
   if (G) {
     // 옷 목록에서 없어진 옷(옛 기록)은 바구니와 입은 옷에서 빼요
-    G.cart = (G.cart || []).filter((id) => ITEM[id]);
-    for (const look of [G.mirror, G.outfit]) {
+    // 한 칸에서 살 수 있는 수(SHOP.maxPerCat)를 넘게 담겨 있으면 넘는 것도 빼요
+    const have = {};
+    const count = (id) => { const c = ITEM[id].cat; have[c] = (have[c] || 0) + 1; return have[c]; };
+    (G.owned || []).filter((id) => ITEM[id]).forEach(count);
+    G.cart = (G.cart || []).filter((id) => ITEM[id] && (ITEM[id].cat === "gift" || count(id) <= SHOP.maxPerCat));
+    for (const look of [G.mirror, G.outfit, ...(G.photoList || []).map((p) => p.outfit)]) {
       for (const cat of Object.keys(baseLook())) if (look && look[cat] && !ITEM[look[cat]]) look[cat] = baseLook()[cat];
     }
   }
@@ -316,9 +323,9 @@
   function newGame() {
     G = {
       v: 1, id: Date.now().toString(36), startedAt: Date.now(), endedAt: null, stage: "story",
-      berries: SHOP.start, owned: [], gifted: [], round: 1,
+      berries: SHOP.start, owned: [], cart: [], gifted: [], round: 1,
       mirror: baseLook(), outfit: Object.assign(baseLook(), { hair: "long", hairColor: "black" }),
-      place: null, photos: 0, log: [],
+      place: null, photos: 0, photoList: [], lap: 1, finished: false, log: [],
     };
     note("start");
     save();
@@ -326,6 +333,37 @@
   function go(hash) {
     if (location.hash === hash) route();
     else location.replace(hash);
+  }
+  // ───────── 다른 옷 입고 한 번 더 ─────────
+  // 옷 입기 → 나들이 → 사진까지가 한 차례(G.lap)이고, 한 차례에 사진은 한 장이에요.
+  // 사진에 찍힌 산 옷은 다음 차례에 다시 못 입어요. 처음 옷(하얀 원피스·구두)과 머리는 늘 고를 수 있어요
+  const lapNow = () => (G && G.lap) || 1;
+  const photoList = () => (G && Array.isArray(G.photoList) ? G.photoList : []);
+  const usedClothes = () => new Set(photoList().flatMap((p) => (p.outfit ? CATS.map((c) => p.outfit[c.id]) : [])).filter((id) => ITEM[id] && !ITEM[id].base));
+  const freshClothes = () => { const used = usedClothes(); return G.owned.filter((id) => ITEM[id] && ITEM[id].cat !== "gift" && !used.has(id)); }; // 아직 사진 안 찍은 산 옷
+  const shotThisLap = () => photoList().some((p) => (p.lap || 1) === lapNow());
+  // 사진은 SHOP.maxPhotos장까지. 그 전이라도 아직 안 찍은 산 옷이 없으면 거기서 끝이에요
+  const hasMore = () => !!G && photoList().length < SHOP.maxPhotos && freshClothes().length > 0;
+  const canGoAgain = () => !!G && shotThisLap() && hasMore();
+  const isOver = () => !!G && shotThisLap() && !hasMore(); // 이제 사진 모음(#/album)과 새 놀이만 남아요
+  // 사진 창·사진 모음의 '처음으로' (새 놀이): 한 번 물어보고, 딸기나라 이야기는 건너뛰고 바로 백화점으로 (딸기는 처음처럼)
+  function askRestart(onNo) {
+    modal({ emoji: "🔄", title: "처음부터 할까요?", text: "산 옷과 사진이 모두 없어져요.",
+      buttons: [{ label: "네, 처음부터 해요", onClick: restartAtShop }, { label: "아니요", onClick: onNo }] });
+  }
+  function restartAtShop() {
+    newGame();
+    shopTab = "dress";
+    roomTab = "dress";
+    pickId = null;
+    location.hash = "#/shop";
+  }
+  function nextLap() {
+    G.lap = lapNow() + 1;
+    G.outfit = { ...baseLook(), hair: G.outfit.hair, hairColor: G.outfit.hairColor }; // 옷은 처음 옷부터, 머리는 그대로
+    G.stage = "room";
+    note("again", { lap: G.lap });
+    save();
   }
   // 같은 칸끼리 바꿔 입기 (원피스를 입으면 윗옷·바지는 벗고, 윗옷·바지를 입으면 원피스는 벗어요)
   function putOn(look, it) {
@@ -430,7 +468,8 @@
   // ───────── 처음 화면 ─────────
   function viewHome() {
     setTitle(SITE.name);
-    const going = !!G && G.stage !== "done";
+    // 사진을 찍은 뒤에도 아직 안 찍은 산 옷이 있으면 이어서 할 수 있어요 (모르고 처음 화면에 와도 옷이 안 없어지게)
+    const going = !!G && (G.stage !== "done" || canGoAgain());
     const look = G && going ? G.outfit : Object.assign(baseLook(), { hair: "long", hairColor: "black" });
     app.innerHTML = `
       <section class="home" style="${theme("pink")}">
@@ -460,7 +499,7 @@
       modal({ emoji: "🔄", title: "처음부터 할까요?", text: "산 옷이 모두 없어져요.",
         buttons: [{ label: "네, 처음부터 해요", onClick: startNew }, { label: "아니요" }] });
     });
-    $("#go-on")?.addEventListener("click", () => { location.hash = routeFor(G.stage); });
+    $("#go-on")?.addEventListener("click", () => { location.hash = G.stage === "done" ? "#/room" : routeFor(G.stage); });
   }
 
   // ───────── 딸기나라 이야기 ─────────
@@ -510,6 +549,7 @@
   let pickId = null;
   function viewShop() {
     if (!G) return go("#/");
+    if (isOver()) return go("#/album");
     advance("shop");
     note("shop", { round: G.round });
     save();
@@ -521,9 +561,9 @@
     // 지갑 숫자는 '지금 쓸 수 있는 딸기' = 가진 딸기 - 바구니에 담은 옷값 (담으면 줄고, 빼면 다시 늘어요)
     const cartTotal = () => G.cart.reduce((a, id) => a + priceOf(ITEM[id]), 0);
     const free = () => G.berries - cartTotal();
-    // 한 칸(원피스·윗옷 …)에서는 SHOP.maxPerCat개까지만 담아요 (선물은 세 개뿐이라 상관없어요)
-    const inCartOf = (cat) => G.cart.filter((id) => ITEM[id].cat === cat).length;
-    const catFull = (it) => it.cat !== "gift" && inCartOf(it.cat) >= SHOP.maxPerCat;
+    // 한 칸(원피스·윗옷 …)에서는 SHOP.maxPerCat벌까지만 살 수 있어요: 이미 산 옷 + 바구니에 담은 옷 (선물은 세지 않아요)
+    const countOf = (cat) => [...G.owned, ...G.cart].filter((id) => ITEM[id] && ITEM[id].cat === cat).length;
+    const catFull = (it) => it.cat !== "gift" && countOf(it.cat) >= SHOP.maxPerCat;
     app.innerHTML = `
       <section class="studio shop" style="${theme("pink")}">
         <div class="stage fitting">
@@ -759,6 +799,15 @@
   function viewRoom() {
     if (!G) return go("#/");
     if (!reached("room")) return go(routeFor(G.stage));
+    if (isOver()) return go("#/album");
+    // 사진을 찍고 내 방에 오면 (다른 옷도 입을래요 · 뒤로 가기) 새 옷을 입는 다음 차례. 안 찍은 옷이 있는 칸부터 열어요
+    if (canGoAgain()) {
+      nextLap();
+      const fresh = freshClothes();
+      roomTab = (CATS.find((c) => fresh.some((id) => ITEM[id].cat === c.id)) || CATS[0]).id;
+    }
+    const again = lapNow() > 1;
+    const used = usedClothes();
     note("room");
     save();
     setTitle(`${callName(KID)} 방`);
@@ -768,7 +817,7 @@
         <div class="stage myroom">
           <div class="stage-top"><span class="room-sign">🪞 ${callName(KID)} 거울</span></div>
           <div class="doll-wrap" id="mirror"></div>
-          <div class="pick" id="pick" aria-live="polite"><p class="pick-hint">옷장에서 입고 싶은 옷을 골라요.</p></div>
+          <div class="pick" id="pick" aria-live="polite"><p class="pick-hint">${again && freshClothes().length ? "이번에는 새 옷을 골라 입어요." : "옷장에서 입고 싶은 옷을 골라요."}</p></div>
         </div>
         <div class="shelf">
           ${tabsHtml(tabs, roomTab)}
@@ -790,8 +839,13 @@
           + HAIRS.map((h) => `<button class="item-card hair-card${look.hair === h.id ? " on" : ""}" data-hair="${h.id}" aria-label="${h.name}" aria-pressed="${look.hair === h.id}"><span class="item-art">${Doll.hairThumb(h.id, look.hairColor)}</span></button>`).join("");
       } else {
         const list = owned(roomTab);
+        // 사진에 찍힌 옷은 회색 + "찍었어요" (다시 못 입어요)
+        const card = (it) => {
+          const done = used.has(it.id), on = !done && look[it.cat] === it.id;
+          return `<button class="item-card${it.char ? " char" : ""}${done ? " used" : ""}${on ? " on" : ""}" data-id="${it.id}"${done ? ` aria-disabled="true"` : ""} aria-label="${esc(it.name)}${done ? ", 사진 찍었어요" : ""}" aria-pressed="${on}"><span class="item-art">${Doll.thumb(it)}</span>${it.char ? `<span class="star-badge" aria-hidden="true">⭐</span>` : ""}${done ? `<span class="stamp photo" aria-hidden="true">📸</span><span class="cart-label" aria-hidden="true">찍었어요</span>` : ""}</button>`;
+        };
         g.innerHTML = list.length
-          ? list.map((it) => `<button class="item-card${it.char ? " char" : ""}${look[it.cat] === it.id ? " on" : ""}" data-id="${it.id}" aria-label="${esc(it.name)}" aria-pressed="${look[it.cat] === it.id}"><span class="item-art">${Doll.thumb(it)}</span>${it.char ? `<span class="star-badge" aria-hidden="true">⭐</span>` : ""}</button>`).join("")
+          ? list.map(card).join("")
           : `<div class="empty"><p>이 옷장은 비어 있어요.</p>${G.berries >= SHOP.price.normal ? `<a class="small-btn" href="#/shop">🏬 백화점에 가요</a>` : ""}</div>`;
       }
       Doll.fit(g);
@@ -817,6 +871,15 @@
         say(`${HAIRS.find((x) => x.id === look.hair).name} ✨`);
       } else if (b) {
         const it = ITEM[b.dataset.id];
+        if (used.has(it.id)) {
+          // 사진에 찍힌 옷: 고개를 젓듯 흔들리고, 거울은 그대로
+          Sound.boop();
+          b.classList.remove("nope");
+          void b.offsetWidth;
+          b.classList.add("nope");
+          say("📸 벌써 사진 찍은 옷이에요. 다른 옷을 골라요.");
+          return;
+        }
         if (look[it.cat] === it.id) {
           // 한 번 더 누르면 벗어요
           look[it.cat] = null;
@@ -836,6 +899,13 @@
       $("#grid").scrollTop = top;
     });
     $("#done").addEventListener("click", () => {
+      // 두 번째 차례부터는 아직 안 찍은 산 옷을 하나는 입고 나가요
+      const fresh = freshClothes();
+      if (again && fresh.length && !CATS.some((c) => fresh.includes(look[c.id]))) {
+        Sound.boop();
+        modal({ emoji: "👗", title: "새 옷을 입어 봐요!", text: "아직 사진 안 찍은 옷이 있어요.", themeName: "purple" });
+        return;
+      }
       note("dressed", { outfit: { ...look } });
       advance("go");
       save();
@@ -847,6 +917,7 @@
   function viewPlaces() {
     if (!G) return go("#/");
     if (!reached("go")) return go(routeFor(G.stage));
+    if (isOver()) return go("#/album");
     setTitle("어디 갈까요?");
     app.innerHTML = `
       <section class="places">
@@ -860,55 +931,89 @@
       </section>`;
   }
 
-  // ───────── 나들이 (놀이 끝) ─────────
+  // ───────── 장면과 사진 (나들이 · 사진 모음이 함께 써요) ─────────
+  const giftOf = (who) => GIFTS.find((g) => g.who === who);
+  const gave = (w) => !!giftOf(w) && G.gifted.includes(giftOf(w).id);
+  // 이번 차례의 모습. 서는 순서: 아빠 · 정연 · 정우 · 엄마 (선물을 받은 가족만 함께)
+  //   alt: 두 번째 차례부터 가족은 모양은 같고 색 배합이 바뀐 옷 (정우는 로봇 대신 자동차)
+  const nowLook = () => ({ outfit: { ...G.outfit }, who: ["dad", "me", "twin", "mom"].filter((w) => w === "me" || gave(w)), alt: lapNow() > 1 });
+  // 장면 속 사람들 (사진에도 같은 장면을 쓰니까 부를 때마다 새로 그려요: 그림 속 무늬 id가 겹치지 않게)
+  // 키(cm, js/data/site.js)에 맞춰 크기를 정해요. u = 1cm의 화면 길이
+  //   그림 높이 = 키 × u × (그림 전체 높이 ÷ 머리 꼭대기~발바닥 높이)
+  //   u는 가장 키 큰 사람이 장면 높이의 74%(혼자면 64%)가 되고, 모두 장면 폭 안에 들어오는 값
+  const heightOf = (w) => (w === "me" ? SITE.childHeight : (SITE.family[w] || {}).height) || 110;
+  const OVERLAP = 0.16; // 그림 양옆 빈자리만큼 살짝 겹쳐 세움
+  function sceneInner(placeId, look) {
+    const figs = look.who.map((w) => {
+      const b = w === "me" || w === "twin" ? Doll.BODY.kid : Doll.BODY.adult;
+      const h = (heightOf(w) * b.h) / (b.feet - b.top);
+      return { w, b, h, width: (h * b.w) / b.h };
+    });
+    const tallest = Math.max(...look.who.map(heightOf));
+    const span = figs.reduce((a, f, k) => a + f.width * (k ? 1 - OVERLAP : 1), 0);
+    const u = `min(calc(${figs.length > 1 ? 74 : 64}cqh / ${tallest}), calc(94cqw / ${span.toFixed(1)}))`;
+    const people = figs.map((f, k) => {
+      const style = `height:calc(var(--u) * ${f.h.toFixed(1)});width:calc(var(--u) * ${f.width.toFixed(1)})${k ? `;margin-left:calc(var(--u) * ${(-f.width * OVERLAP).toFixed(1)})` : ""}`;
+      const svg = f.w === "me"
+        ? Doll.figure(look.outfit, { label: KID, viewBox: f.b.viewBox })
+        : Doll.family(f.w, { label: famName(f.w), viewBox: f.b.viewBox, alt: look.alt });
+      return `<div class="person${f.w === "me" ? " me" : ""}" data-who="${f.w}" style="${style}">${svg}</div>`;
+    }).join("");
+    return `${Scenes.svg(placeId)}<div class="scene-people" style="--u:${u}">${people}</div>`;
+  }
+  // 사진 자리 셋: 0 벽의 금색 액자 · 1 냉장고 위 문(액자와 같은 높이) · 2 냉장고 아래 문
+  const slotOf = (k) => (k === 0 ? 0 : ((k - 1) % 2) + 1);
+  const MAGNETS = ["🍓", "💖"];
+  const TILT = [-3, 4];
+  const polaroid = (p, k) => {
+    const pl = MENUS.find((m) => m.id === p.place) || MENUS[0];
+    const d = new Date(p.t);
+    const now = nowLook(); // 모습이 남아 있지 않은 옛 사진은 지금 모습으로
+    return `<figure class="polaroid" style="--tilt:${k ? TILT[(k - 1) % TILT.length] : 0}deg">
+      <div class="pol-in"><div class="scene snap" aria-hidden="true">${sceneInner(pl.id, { outfit: p.outfit || now.outfit, who: p.who || now.who, alt: !!p.alt })}</div>
+      <figcaption class="pcap">${pl.emoji} ${d.getMonth() + 1}월 ${d.getDate()}일</figcaption></div>
+      ${k ? `<span class="magnet" aria-hidden="true">${MAGNETS[(k - 1) % MAGNETS.length]}</span>` : ""}</figure>`;
+  };
+  const STRING = `<svg class="pw-string" viewBox="0 0 100 24" aria-hidden="true"><path d="M 12 24 L 50 3 L 88 24" stroke="#8d6e63" stroke-width="1.6" fill="none"/><circle cx="50" cy="3" r="2.6" fill="#6d4c41"/></svg>`;
+  // 우리 집 벽: 앞에서 count장까지 제자리에 붙여서 그려요
+  const photoRoomHtml = (count) => {
+    const shown = {}; // 자리마다 가장 최근 사진
+    photoList().slice(0, count).forEach((p, i) => { shown[slotOf(i)] = polaroid(p, i); });
+    return `<div class="photo-room">
+      <div class="pw-frame">${STRING}<div class="pw-mat"><div class="slot" data-slot="0">${shown[0] || ""}</div></div></div>
+      <span class="pw-deco" aria-hidden="true">🪴</span>
+      <div class="fridge"><i class="handle h1"></i><i class="handle h2"></i>
+        <div class="slot fslot f1" data-slot="1">${shown[1] || ""}</div>
+        <div class="slot fslot f2" data-slot="2">${shown[2] || ""}</div>
+      </div>
+    </div>`;
+  };
+
+  // ───────── 나들이 + 사진 ─────────
   function viewScene(id) {
     const place = MENUS.find((m) => m.id === id);
     if (!G) return go("#/");
     if (!place || !reached("go")) return go(routeFor(G.stage));
     G.place = id;
     G.stage = "done";
+    G.finished = true;
     G.endedAt = Date.now();
     note("go", { id });
     save();
     setTitle("나들이");
-    const giftOf = (who) => GIFTS.find((g) => g.who === who);
-    const gave = (w) => !!giftOf(w) && G.gifted.includes(giftOf(w).id);
-    // 서는 순서: 아빠 · 정연 · 정우 · 엄마 (선물을 받은 가족만 함께 나와요)
-    const order = ["dad", "me", "twin", "mom"].filter((w) => w === "me" || gave(w));
-    // 키(cm, js/data/site.js)에 맞춰 크기를 정해요. u = 1cm의 화면 길이
-    //   그림 높이 = 키 × u × (그림 전체 높이 ÷ 머리 꼭대기~발바닥 높이)
-    //   u는 가장 키 큰 사람이 장면 높이의 74%(혼자면 64%)가 되고, 모두 장면 폭 안에 들어오는 값
-    const heightOf = (w) => (w === "me" ? SITE.childHeight : (SITE.family[w] || {}).height) || 110;
-    const OVERLAP = 0.16; // 그림 양옆 빈자리만큼 살짝 겹쳐 세움
-    const figs = order.map((w) => {
-      const b = w === "me" || w === "twin" ? Doll.BODY.kid : Doll.BODY.adult;
-      const h = (heightOf(w) * b.h) / (b.feet - b.top);
-      return { w, b, h, width: (h * b.w) / b.h };
-    });
-    const tallest = Math.max(...order.map(heightOf));
-    const span = figs.reduce((a, f, k) => a + f.width * (k ? 1 - OVERLAP : 1), 0);
-    const u = `min(calc(${order.length > 1 ? 74 : 64}cqh / ${tallest}), calc(94cqw / ${span.toFixed(1)}))`;
-    // 장면 속 사람들 (사진에도 같은 장면을 쓰니까 부를 때마다 새로 그려요: 그림 속 무늬 id가 겹치지 않게)
-    const peopleHtml = () => figs.map((f, k) => {
-      const style = `height:calc(var(--u) * ${f.h.toFixed(1)});width:calc(var(--u) * ${f.width.toFixed(1)})${k ? `;margin-left:calc(var(--u) * ${(-f.width * OVERLAP).toFixed(1)})` : ""}`;
-      const svg = f.w === "me"
-        ? Doll.figure(G.outfit, { label: KID, viewBox: f.b.viewBox })
-        : Doll.family(f.w, { label: famName(f.w), viewBox: f.b.viewBox });
-      return `<div class="person${f.w === "me" ? " me" : ""}" data-who="${f.w}" style="${style}">${svg}</div>`;
-    }).join("");
-    const sceneInner = (pid) => `${Scenes.svg(pid)}<div class="scene-people" style="--u:${u}">${peopleHtml()}</div>`;
-    const fam = ["dad", "mom", "twin"].filter(gave).map(famName);
+    const now = nowLook();
+    const fam = ["dad", "mom", "twin"].filter((w) => now.who.includes(w)).map(famName);
     app.innerHTML = `
       <section class="finale" style="${theme(place.theme)}">
         <div class="scene" id="scene">
-          ${sceneInner(id)}
+          ${sceneInner(id, now)}
           <div class="flash" id="flash" aria-hidden="true"></div>
         </div>
         <div class="finale-side">
           <h2 class="finale-title">${callName(KID)}가 ${place.arrive}</h2>
-          <p class="finale-text">${fam.length ? `${fam.join(", ")}도 선물한 옷을 입고 왔어요.` : "오늘 옷이 정말 예뻐요."}</p>
+          <p class="finale-text">${fam.length ? `${fam.join(", ")}도 ${now.alt ? "새 색깔 옷" : "선물한 옷"}을 입고 왔어요.` : "오늘 옷이 정말 예뻐요."}</p>
           <div class="finale-btns">
-            <button class="big-btn" id="photo" data-quiet>📸 사진 찍기</button>
+            <button class="big-btn" id="photo" data-quiet>${shotThisLap() ? "🖼️ 사진 보기" : "📸 사진 찍기"}</button>
             <a class="big-btn alt" href="#/">🏠 처음으로</a>
           </div>
         </div>
@@ -920,60 +1025,50 @@
     cleanup = () => timers.forEach(clearTimeout);
 
     // ── 사진 찍기: 찰칵 → 사진이 나오고(하얗다가 천천히 보여요) → 우리 집에 붙어요
-    //    첫 사진은 벽에 건 금색 액자에, 그다음부터는 냉장고에 자석으로 (냉장고 자리 6개, 넘치면 옛 사진 위에)
-    //    사진 목록은 G.photoList [{ place, t }] 에 남아서, 다시 찍으면 전에 찍은 사진도 그대로 붙어 있어요
+    //    첫 사진은 벽에 건 금색 액자에, 둘째는 냉장고 위 문, 셋째는 아래 문에 자석으로
+    //    사진 목록 G.photoList [{ place, t, lap, outfit, who, alt }]: 찍을 때의 모습을 그대로 남겨서 옷을 갈아입어도 옛 사진은 안 바뀌어요
     if (!Array.isArray(G.photoList)) G.photoList = [];
-    const FRIDGE = 6;
-    const MAGNETS = ["🍓", "🌸", "⭐", "💖", "🍒", "🌈"];
-    const TILT = [-7, 5, -4, 8, -6, 4];
-    const slotOf = (k) => (k === 0 ? 0 : ((k - 1) % FRIDGE) + 1);
-    const polaroid = (p, k) => {
-      const pl = MENUS.find((m) => m.id === p.place) || place;
-      const d = new Date(p.t);
-      return `<figure class="polaroid" style="--tilt:${k ? TILT[(k - 1) % TILT.length] : 0}deg">
-        <div class="pol-in"><div class="scene snap" aria-hidden="true">${sceneInner(p.place)}</div>
-        <figcaption class="pcap">${pl.emoji} ${d.getMonth() + 1}월 ${d.getDate()}일</figcaption></div>
-        ${k ? `<span class="magnet" aria-hidden="true">${MAGNETS[(k - 1) % MAGNETS.length]}</span>` : ""}</figure>`;
-    };
-    const STRING = `<svg class="pw-string" viewBox="0 0 100 24" aria-hidden="true"><path d="M 12 24 L 50 3 L 88 24" stroke="#8d6e63" stroke-width="1.6" fill="none"/><circle cx="50" cy="3" r="2.6" fill="#6d4c41"/></svg>`;
 
-    function openWall() {
+    // printing: 방금 찍은 사진이 나와서 날아가 붙어요. 아니면 붙어 있는 사진들을 그대로 보여 줘요
+    function openWall(printing) {
       const P = G.photoList;
+      if (!P.length) return;
       const k = P.length - 1;
       const slot = slotOf(k);
-      const shown = {}; // 자리마다 가장 최근 사진 (새 사진은 날아와서 붙어요)
-      P.forEach((p, i) => { if (i < k) shown[slotOf(i)] = polaroid(p, i); });
+      const more = hasMore(); // 사진을 더 찍을 수 있는지
+      const title = slot ? "🧲 냉장고에 붙였어요!" : "🖼️ 액자에 넣었어요!";
+      const bought = G.owned.some((x) => ITEM[x] && ITEM[x].cat !== "gift");
+      const text = !more && P.length >= SHOP.maxPhotos ? `사진 ${SHOP.maxPhotos}장을 모두 찍었어요!`
+        : !more && bought ? "산 옷을 모두 입고 사진 찍었어요!"
+          : slot ? `냉장고에 사진이 ${slot}장 있어요.` : "벽에 예쁘게 걸어 두었어요.";
       document.querySelectorAll(".celebrate").forEach((el) => el.remove());
       const box = document.createElement("div");
       box.className = "celebrate photo-wall";
       box.setAttribute("style", theme(place.theme));
       box.innerHTML = `<div class="celebrate-box photo-box" role="dialog" aria-modal="true" aria-label="사진">
-        <h2 id="pw-title">📸 찰칵!</h2>
-        <div class="photo-room">
-          <div class="pw-frame">${STRING}<div class="pw-mat"><div class="slot" data-slot="0">${shown[0] || ""}</div></div></div>
-          <span class="pw-deco" aria-hidden="true">🪴</span>
-          <div class="fridge"><i class="handle h1"></i><i class="handle h2"></i>
-            ${Array.from({ length: FRIDGE }, (_, j) => `<div class="slot fslot f${j + 1}" data-slot="${j + 1}">${shown[j + 1] || ""}</div>`).join("")}
-          </div>
-        </div>
-        <p id="pw-text">사진이 나오고 있어요.</p>
-        <div class="modal-btns"><button class="big-btn" data-act="ok">좋아요!</button><button class="big-btn alt" data-act="again">📸 또 찍을래요</button></div>
+        <h2 id="pw-title">${printing ? "📸 찰칵!" : title}</h2>
+        ${photoRoomHtml(printing ? k : P.length)}
+        <p id="pw-text">${printing ? "사진이 나오고 있어요." : text}</p>
+        <div class="modal-btns">${more ? `<button class="big-btn" data-act="more">👗 다른 옷도 입을래요</button><button class="big-btn alt" data-act="restart">🏠 처음으로</button>` : `<button class="big-btn" data-act="ok">좋아요!</button>`}</div>
       </div>`;
+      box.addEventListener("click", (e) => {
+        const act = e.target.closest("[data-act]")?.dataset.act;
+        if (!act) return;
+        box.remove();
+        if (act === "more") location.hash = "#/room"; // 내 방에 가면 다음 차례가 시작돼요
+        if (act === "restart") askRestart(() => openWall(false));
+        if (act === "ok") location.hash = "#/album";
+      });
+      document.body.appendChild(box);
+      box.querySelector(".modal-btns button").focus();
+      if (!printing) return;
+
       const room = box.querySelector(".photo-room");
       const tmp = document.createElement("div");
       tmp.innerHTML = polaroid(P[k], k);
       const fly = tmp.firstElementChild;
       fly.classList.add("flying", "developing");
       room.appendChild(fly);
-      box.addEventListener("click", (e) => {
-        const act = e.target.closest("[data-act]")?.dataset.act;
-        if (!act) return;
-        box.remove();
-        if (act === "again") later(takePhoto, 150);
-      });
-      document.body.appendChild(box);
-      box.querySelector(".modal-btns button").focus();
-
       // 1.5초 뒤 제자리로 날아가서 붙어요 (위치·크기 차이만큼 옮기고 줄였다가, 다 오면 그 자리에 넣어요)
       later(() => {
         if (!box.isConnected) return;
@@ -987,9 +1082,8 @@
           target.appendChild(fly);
           Sound.pop();
           sparkleOn(target);
-          const onFridge = Math.min(k, FRIDGE);
-          box.querySelector("#pw-title").textContent = slot ? "🧲 냉장고에 붙였어요!" : "🖼️ 액자에 넣었어요!";
-          box.querySelector("#pw-text").textContent = slot ? `냉장고에 사진이 ${onFridge}장 있어요.` : "벽에 예쁘게 걸어 두었어요.";
+          box.querySelector("#pw-title").textContent = title;
+          box.querySelector("#pw-text").textContent = text;
         };
         const a = fly.getBoundingClientRect();
         const b = target.getBoundingClientRect();
@@ -1001,19 +1095,44 @@
 
     function takePhoto() {
       if (!$("#flash")) return;
+      if (shotThisLap()) { // 한 차례에 한 장: 다 끝났으면 사진 모음, 아니면 사진 창
+        if (isOver()) location.hash = "#/album";
+        else openWall(false);
+        return;
+      }
       Sound.shutter();
       const f = $("#flash");
       f.classList.remove("on");
       void f.offsetWidth;
       f.classList.add("on");
       G.photos = (G.photos || 0) + 1;
-      G.photoList.push({ place: id, t: Date.now() });
+      G.photoList.push({ place: id, t: Date.now(), lap: lapNow(), ...now });
       if (G.photoList.length > 31) G.photoList.splice(1, 1); // 액자 사진은 두고 가장 옛 냉장고 사진부터 정리
-      note("photo", { id });
+      note("photo", { id, lap: lapNow() });
       save();
-      later(openWall, 450);
+      $("#photo").textContent = "🖼️ 사진 보기";
+      later(() => openWall(true), 450);
     }
     $("#photo").addEventListener("click", takePhoto);
+  }
+
+  // ───────── 사진 모음 (사진을 다 찍은 뒤) ─────────
+  function viewAlbum() {
+    if (!G) return go("#/");
+    if (!isOver()) return go(routeFor(G.stage));
+    note("album");
+    save();
+    setTitle("사진 모음");
+    app.innerHTML = `
+      <section class="album" style="${theme("pink")}">
+        ${photoRoomHtml(photoList().length)}
+        <div class="album-side">
+          <h2 class="finale-title">오늘 찍은 사진이에요!</h2>
+          <div class="finale-btns"><button class="big-btn" id="restart">🏠 처음으로</button></div>
+        </div>
+      </section>
+      <p class="rotate-hint">📱 휴대폰을 옆으로 돌리면 더 크게 보여요</p>`;
+    $("#restart").addEventListener("click", () => askRestart());
   }
 
   // ───────── 어른용 기록 (#/parent) ─────────
@@ -1056,11 +1175,12 @@
     const chip = (t, hot) => `<span class="chip${hot ? " hot" : ""}">${t}</span>`;
     const catName = Object.fromEntries(CATS.map((c) => [c.id, c.label]));
     const sums = hist.map(summarize);
-    const done = hist.filter((s) => s.stage === "done").length;
+    const ended = (s) => s.stage === "done" || !!s.finished; // 나들이까지 간 놀이 (그 뒤 다른 옷을 입는 중이어도)
+    const done = hist.filter(ended).length;
     const allClothes = sums.reduce((a, x) => a + x.clothes.length, 0);
     const allChars = sums.reduce((a, x) => a + x.chars.length, 0);
     const firstGift = sums.filter((x) => x.gifts.some((g) => g.round === 1)).length;
-    const status = (s) => (s.stage === "done" ? chip("끝까지 했어요 ✔") : G && s.id === G.id ? chip("지금 하는 중", true) : chip("중간에 그만뒀어요"));
+    const status = (s) => (ended(s) ? chip("끝까지 했어요 ✔") : G && s.id === G.id ? chip("지금 하는 중", true) : chip("중간에 그만뒀어요"));
 
     const report = (s, x) => {
       const place = MENUS.find((m) => m.id === s.place);
@@ -1207,6 +1327,7 @@
     else if (a === "shop") viewShop();
     else if (a === "room") viewRoom();
     else if (a === "go") (b ? viewScene(b) : viewPlaces());
+    else if (a === "album") viewAlbum();
     else if (a === "parent") viewParent();
     else viewHome();
 

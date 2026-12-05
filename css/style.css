@@ -522,14 +522,16 @@ body[data-view="shop"] main, body[data-view="room"] main { padding-bottom: 14px;
   animation: pop 0.35s ease-out;
 }
 .stamp.cart { background: #ffb74d; font-size: 16px; }
-/* 바구니에 담은 옷: 회색으로 어둡게 (더 담을 수 없어요). 누르면 고개를 젓듯 흔들려요 */
-.item-card.in-cart, .item-card.char.in-cart {
+.stamp.photo { background: #9575cd; font-size: 16px; }
+/* 바구니에 담은 옷(백화점)·사진 찍은 옷(내 방): 회색으로 어둡게 (다시 못 골라요). 누르면 고개를 젓듯 흔들려요 */
+.item-card.in-cart, .item-card.char.in-cart, .item-card.used, .item-card.char.used {
   cursor: default; background: #e4e0e6;
   box-shadow: inset 0 0 0 3px #cbc5ce;
 }
-.item-card.in-cart:hover { transform: none; }
-.item-card.in-cart .item-art { filter: grayscale(0.9) opacity(0.45); }
-.item-card.in-cart .price, .item-card.in-cart .star-badge, .item-card.in-cart .who, .item-card.in-cart .item-name { filter: grayscale(1); opacity: 0.5; }
+.item-card.in-cart:hover, .item-card.used:hover { transform: none; }
+.item-card.in-cart .item-art, .item-card.used .item-art { filter: grayscale(0.9) opacity(0.45); }
+.item-card.in-cart .price, .item-card.in-cart .star-badge, .item-card.in-cart .who, .item-card.in-cart .item-name, .item-card.used .star-badge { filter: grayscale(1); opacity: 0.5; }
+.item-card.used .cart-label { box-shadow: 0 0 0 3px #9575cd; color: #5e35b1; }
 .cart-label {
   position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%) rotate(-8deg);
   padding: 3px 12px; border-radius: 999px; white-space: nowrap;
@@ -696,27 +698,27 @@ body[data-view="shop"] main, body[data-view="room"] main { padding-bottom: 14px;
 }
 .photo-room .slot { aspect-ratio: 100 / 78; }
 .pw-frame {
-  position: absolute; left: 7%; top: 16%; width: 40%; padding: 2cqw; border-radius: 1cqw;
+  position: absolute; left: 4%; top: 9%; width: 38%; padding: 2cqw; border-radius: 1cqw;
   background: linear-gradient(135deg, #ffe58f, #c9971c 28%, #fff1b8 50%, #b98a12 74%, #ffd966);
   box-shadow: 0 1.2cqw 2.4cqw rgba(90, 50, 0, 0.28);
 }
 .pw-mat { padding: 2.2cqw; background: #fffaf0; box-shadow: inset 0 0 0 0.4cqw rgba(185, 138, 18, 0.35); }
 .pw-frame .slot { position: relative; width: 100%; }
-.pw-string { position: absolute; left: 20%; width: 60%; top: -6cqw; height: 6cqw; overflow: visible; }
-.pw-deco { position: absolute; left: 47.5%; bottom: 11%; font-size: 9cqw; line-height: 1; }
+.pw-string { position: absolute; left: 20%; width: 60%; top: -5cqw; height: 5cqw; overflow: visible; }
+.pw-deco { position: absolute; left: 44.5%; bottom: 11%; font-size: 9cqw; line-height: 1; }
+/* 냉장고: 위 문이 긴 모양. 위 문 사진(f1)은 액자 사진과 같은 높이에 (가운데 높이를 맞춘 값), 아래 문에 한 장 더(f2) */
 .fridge {
-  position: absolute; right: 6%; bottom: 12%; width: 36%; height: 82%; border-radius: 4cqw 4cqw 2cqw 2cqw;
+  position: absolute; right: 4%; bottom: 12%; width: 40%; height: 86%; border-radius: 4cqw 4cqw 2cqw 2cqw;
   background: linear-gradient(90deg, #d7efeb, #f7fffd 38%, #e2f4f0);
   box-shadow: inset 0 0 0 0.5cqw #a7d7cf, 1cqw 1.4cqw 0 rgba(0, 0, 0, 0.08);
 }
-.fridge::before { content: ""; position: absolute; left: 0; right: 0; top: 31%; height: 0.6cqw; background: #a7d7cf; }
+.fridge::before { content: ""; position: absolute; left: 0; right: 0; top: 59.3%; height: 0.6cqw; background: #a7d7cf; }
 .handle { position: absolute; left: 6%; width: 1.4cqw; border-radius: 999px; background: #94c5bd; }
-.handle.h1 { top: 9%; height: 14%; }
-.handle.h2 { top: 38%; height: 22%; }
-.fslot { position: absolute; width: 40%; }
-.f1 { left: 14%; top: 4%; } .f2 { left: 56%; top: 6%; }
-.f3 { left: 14%; top: 37%; } .f4 { left: 56%; top: 39%; }
-.f5 { left: 14%; top: 66%; } .f6 { left: 56%; top: 68%; }
+.handle.h1 { top: 24%; height: 28%; }
+.handle.h2 { top: 67%; height: 20%; }
+.fslot { position: absolute; }
+.f1 { left: 19%; top: 17.8%; width: 67.5%; }
+.f2 { left: 25%; top: 64.5%; width: 56%; }
 /* 폴라로이드 사진 한 장 (안의 장면은 나들이 장면과 같은 그림, 움직임만 멈춤) */
 .polaroid { position: relative; margin: 0; width: 100%; aspect-ratio: 100 / 78; container-type: inline-size; transform: rotate(var(--tilt, 0deg)); }
 .pol-in { height: 100%; padding: 4cqw 4cqw 0; display: flex; flex-direction: column; background: #fff; box-shadow: 0 1.5cqw 3cqw rgba(0, 0, 0, 0.25); }
@@ -742,6 +744,17 @@ body[data-view="shop"] main, body[data-view="room"] main { padding-bottom: 14px;
 }
 @media (prefers-reduced-motion: reduce) {
   .developing .snap::after { display: none; } /* 움직임이 꺼지면 바로 사진이 보이게 */
+}
+
+/* ── 사진 모음 (#/album): 우리 집 벽을 크게 + 처음으로 버튼 ── */
+.album { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.album .photo-room { flex: none; width: min(100%, max(320px, calc((100dvh - var(--topbar-h) - 200px) * 1.6))); margin: 0 auto; box-shadow: inset 0 0 0 3px #f8d3e1, var(--shadow); }
+.album-side { text-align: center; }
+.album-side .finale-title { margin-bottom: 12px; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .album { flex-direction: row; justify-content: center; }
+  .album .photo-room { width: min(64%, calc((100dvh - var(--topbar-h) - 40px) * 1.6)); margin: 0; }
+  .album-side { flex: 1; min-width: 0; }
 }
 
 /* ── 창 · 떠오르는 글자 · 반짝이 ─────────── */
