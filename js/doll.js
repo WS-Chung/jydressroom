@@ -245,7 +245,7 @@
     return legStretch(both(leg)) + both(arm) + limb(p, TORSO) + limb(p, NECK)
       + path("M 94.4 120 Q 100 133.6 105.6 120 L 105.8 130 Q 100 138.4 94.2 130 Z", "#d9795f", ` opacity=".24"`); // 턱 밑 그림자
   }
-  const hands = (p) => both(`<g transform="translate(60.6 229) scale(1.28 1.06) translate(-60.9 -229)">${limb(p, HAND)}${line("M 57.6 240.4 L 58 235.6 M 60.4 242 L 60.6 236.4 M 63.4 242 L 63 237", SKIN_D, 0.55, 0.5)}</g>`);
+  const hands = (p) => `<g class="lay-hands">${both(`<g transform="translate(60.6 229) scale(1.28 1.06) translate(-60.9 -229)">${limb(p, HAND)}${line("M 57.6 240.4 L 58 235.6 M 60.4 242 L 60.6 236.4 M 63.4 242 L 63 237", SKIN_D, 0.55, 0.5)}</g>`)}</g>`;
 
   // ───────── 얼굴 ─────────
   // 가족 모두 갸름한 같은 얼굴형 (턱 끝은 둥글게). 남녀·어른은 눈·눈썹·입으로 구분해요
@@ -803,12 +803,18 @@
   }
 
   // ───────── 가방: 옆으로 메는 작은 가방 (포셰트) ─────────
-  // 왼쪽 어깨에서 비스듬히 반대쪽 허리로 끈을 메고, 주머니는 허리 옆에. loose: 가게·옷장 칸에서는 끈을 둥글게
+  // 아이의 오른쪽 어깨(화면 왼쪽)에서 앞 끈이 내려오고, 주머니는 아이의 왼손보다 약간 바깥 아래에 (손을 가리지 않게).
+  // 뒤 끈은 주머니에서 올라가 왼손과 허리 사이로 사라져요. 두 끈 모두 손보다 아래 겹이에요.
+  // 주머니는 가게·옷장 칸의 자리에 그린 뒤 입었을 때만 BAG_AT만큼 옮겨요. loose: 칸에서는 끈을 둥글게
+  const BAG_AT = { x: 21, y: 52 };
+  const STRAP_FRONT = "M 80.4 139.4 C 92 170 106 214 124 233 Q 133 242.6 142 255.6";
+  const STRAP_BACK = "M 163 255.6 Q 134.5 238 124 204";
+  const WAIST_SIDE = "M 125.4 196 L 200 196 L 200 300 L 131 300 L 131 226 Z"; // 뒤 끈은 이 안에서만 보여서, 허리 옆선에서 뒤로 넘어가요
   function drawBag(it, p, loose) {
     const c = it.color, c2 = it.color2 || light(c, 0.5), f = p.fill(it);
     const strapCol = lum(c) > 0.9 ? c2 : c;
     const strap = (d) => line(d, edge(strapCol), 4.8) + line(d, strapCol, 3.2) + stitch(d, "#ffffff", 0.6);
-    let o = loose ? strap("M 121 204 C 108 164 156 164 142.4 204") : strap("M 80.4 139.4 C 92 158 106 182 121.4 203.4") + strap("M 83 139 C 106 158 128 180 142 203.4");
+    let o = "";
     if (it.shape === "berrybag") {
       o += cloth(p, "M 115.6 209 Q 115.6 201.6 124 202.2 Q 131.5 199.6 139 202.2 Q 147.4 201.6 147.4 209 Q 147.4 222 131.5 233.4 Q 115.6 222 115.6 209 Z", f, c, { gloss: true })
         + [[122, 212], [131, 216], [141, 212], [126, 222], [137, 222], [131.5, 228]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="1.1" ry="1.6" fill="#ffe082"/>`).join("")
@@ -824,7 +830,10 @@
       else if (it.decor === "heart") o += heart(131.5, 221.6, 5.6, c2, dark(c2, 0.3)) + button(131.5, 213.6, 2, "#ffffff");
       o += twinkle(121.6, 207.6, 2.2, "#ffffff", 0.85);
     }
-    return o + [[121, 203.6], [142, 203.6]].map(([x, y]) => button(x, y, 2.1, "#ffe27a")).join("");
+    o += [[121, 203.6], [142, 203.6]].map(([x, y]) => button(x, y, 2.1, "#ffe27a")).join("");
+    if (loose) return strap("M 121 204 C 108 164 156 164 142.4 204") + o;
+    const waist = p.def("bagwaist", (id) => `<clipPath id="${id}"><path d="${WAIST_SIDE}"/></clipPath>`);
+    return `<g class="strap-back" clip-path="${waist}">${strap(STRAP_BACK)}</g><g class="strap-front">${strap(STRAP_FRONT)}</g><g class="bag-pouch" transform="translate(${BAG_AT.x} ${BAG_AT.y})">${o}</g>`;
   }
 
   // ───────── 머리 ─────────

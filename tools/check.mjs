@@ -178,6 +178,29 @@ try {
   const want = { "d-melody": 1.105, "d-kuromi": 1.105, "d-chiikawa": 0.884, "b-melody": 0.808, "b-hachu": 0.723, "b-chiikawa": 0.646 };
   check("캐릭터 치마와 마이멜로디·쿠로미·먼작귀 햄스터 원피스: 그림이 오른쪽 아래 + 85% 크기 (쿠로미 바지·하츄핑 드레스는 그대로)", corner.every(([id, x, y, s]) => want[id]
     ? x >= 115 && y >= 254 && Math.abs(s - want[id]) < 0.002 : id === "b-kuromi" ? x < 100 && s === 0.62 : x === 100 && s === 1.4), JSON.stringify(corner));
+  // 입은 가방(포셰트): 주머니는 아이의 왼손(화면 오른쪽)을 가리지 않는 바깥 아래, 앞 끈은 아이의 오른쪽 어깨에서, 뒤 끈은 왼손과 허리 사이로 사라짐
+  const bagWorn = await evaluate(`(() => {
+    const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:0;top:0;width:400px;height:800px;opacity:0;pointer-events:none'; document.body.appendChild(box);
+    const out = ITEMS.filter((i) => i.slot === 'bag').map((b) => {
+      box.innerHTML = Doll.figure({ dress: 'base-dress', bag: b.id });
+      const svg = box.firstElementChild; svg.style.cssText = 'width:400px;height:800px';
+      const solid = (sel) => [...box.querySelectorAll(sel + ' path')].filter((e) => e.getAttribute('fill') !== 'none');
+      const pouch = solid('.bag-pouch'), hand = solid('.lay-hands');
+      const inside = (list, x, y) => { const s = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()); return list.some((e) => e.isPointInFill(s.matrixTransform(e.getScreenCTM().inverse()))); };
+      let over = 0, handPts = 0;
+      for (let x = 126; x <= 150; x++) for (let y = 226; y <= 258; y++) if (inside(hand, x, y)) { handPts++; if (inside(pouch, x, y)) over++; }
+      const r = box.querySelector('.bag-pouch').getBoundingClientRect(), inv = svg.getScreenCTM().inverse();
+      const a = new DOMPoint(r.left, r.top).matrixTransform(inv), z = new DOMPoint(r.right, r.bottom).matrixTransform(inv);
+      const ends = (sel) => box.querySelector(sel + ' path').getAttribute('d').match(/-?[\\d.]+/g).map(Number);
+      const front = ends('.strap-front'), back = ends('.strap-back');
+      return { id: b.id, handPts, over, left: Math.round(a.x), top: Math.round(a.y), mid: Math.round((a.x + z.x) / 2),
+        shoulder: front[0] < 90 && front[1] < 145, waist: back.at(-2) < 126 && back.at(-1) < 215 && box.querySelector('.strap-back').getAttribute('clip-path').startsWith('url(#'),
+        under: !!(box.querySelector('.lay-bag').compareDocumentPosition(box.querySelector('.lay-hands')) & Node.DOCUMENT_POSITION_FOLLOWING) };
+    });
+    box.remove(); return out;
+  })()`);
+  check("입은 가방 8개: 주머니는 아이의 왼손을 가리지 않는 바깥 아래, 앞 끈은 오른쪽 어깨에서, 뒤 끈은 왼손과 허리 사이로 사라짐 (끈은 손 아래 겹)", bagWorn.length === 8
+    && bagWorn.every((w) => w.handPts > 50 && w.over === 0 && w.mid > 145 && w.left >= 132 && w.top >= 248 && w.shoulder && w.waist && w.under), JSON.stringify(bagWorn));
   // 모든 옷·머리·가족 그림이 깨지지 않고(NaN·undefined 없음), 무늬·명암 참조가 같은 그림 안에 있음
   const art = await evaluate(`(() => {
     const all = [...ITEMS, ...BASE, ...GIFTS].map((i) => Doll.thumb(i)).concat(HAIRS.flatMap((h) => HAIR_COLORS.map((c) => Doll.hairThumb(h.id, c.id))), ['dad', 'mom', 'twin'].map((w) => Doll.family(w)), ['dad', 'mom', 'twin'].map((w) => Doll.family(w, { alt: true })),
